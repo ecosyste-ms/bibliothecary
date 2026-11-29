@@ -14,7 +14,7 @@ module Bibliothecary
       GOMOD_DEP_REGEXP = /(?<name>\S+)\s?(?<requirement>[^\s=>]+)?\s*(?<indirect>\/\/\s+indirect)?/ # the " =>" negative character class is to make sure we don't capture the delimiter for "replace" deps
       GOMOD_SINGLELINE_DEP_REGEXP = /^(?<category>require|exclude|replace|retract)\s+#{GOMOD_DEP_REGEXP}.*$/
       GOMOD_MULTILINE_DEP_REGEXP = /^#{GOMOD_DEP_REGEXP}.*$/
-      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s+\(/
+      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s*\(/
       GOMOD_MULTILINE_END_REGEXP = /^\)/
       GOSUM_REGEXP = /^(.+)\s+(.+)\s+(.+)$/
 

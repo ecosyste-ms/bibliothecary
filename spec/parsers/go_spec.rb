@@ -94,6 +94,27 @@ describe Bibliothecary::Parsers::Go do
                                                                                                     })
   end
 
+
+  it "parses dependencies from a multiline require without whitespace before the parenthesis" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      go 1.22
+
+      require(
+        golang.org/x/net v0.17.0
+        golang.org/x/crypto v0.14.0
+      )
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["golang.org/x/net", "v0.17.0"],
+      ["golang.org/x/crypto", "v0.14.0"],
+    ])
+  end
+
   it "parses depenencies from go.sum" do
     expect(described_class.analyse_contents("go.sum", load_fixture("go.sum"))).to eq({
                                                                                        platform: "go",
