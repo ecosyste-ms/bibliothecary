@@ -58,19 +58,26 @@ module Bibliothecary
         # Also filter out RPM macros like %{name}
         deps = []
 
-        # Split on commas first, then handle each part
-        line.split(/,/).each do |part|
-          part = part.strip
-          next if part.empty?
-          next if part.start_with?("%") # Skip RPM macros
-          next if part.start_with?("/") # Skip file paths like /bin/sh
-
-          # Check for version constraint (pkg >= 1.0, pkg < 2.0, etc.)
-          if part =~ /^(\S+)\s+([<>=]+)\s*(\S+)$/
-            deps << { name: $1, requirement: "#{$2} #{$3}" }
-          elsif part =~ /^(\S+)$/
-            deps << { name: $1, requirement: nil }
+        tokens = line.gsub(",", " ").split(/\s+/)
+        index = 0
+        while index < tokens.length
+          name = tokens[index]
+          index += 1
+          next if name.empty?
+          if name =~ /\A[<>=]+\z/
+            index += 1 if tokens[index]
+            next
           end
+          next if name.start_with?("%") # Skip RPM macros
+          next if name.start_with?("/") # Skip file paths like /bin/sh
+
+          requirement = nil
+          if tokens[index] =~ /\A[<>=]+\z/ && tokens[index + 1]
+            requirement = "#{tokens[index]} #{tokens[index + 1]}"
+            index += 2
+          end
+
+          deps << { name: name, requirement: requirement }
         end
 
         deps

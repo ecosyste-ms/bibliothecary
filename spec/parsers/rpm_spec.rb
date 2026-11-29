@@ -30,6 +30,25 @@ describe Bibliothecary::Parsers::Rpm do
     })
   end
 
+
+  it "parses whitespace-separated dependencies with version constraints" do
+    spec = <<~SPEC
+      Name: demo
+      Version: 1.0
+      Requires: openssl >= 3.0.0 zlib >= 1.2.11
+      BuildRequires: gcc make
+    SPEC
+
+    dependencies = described_class.parse_spec(spec).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement, dependency.type] }).to eq([
+      ["gcc", "*", "build"],
+      ["make", "*", "build"],
+      ["openssl", ">= 3.0.0", "runtime"],
+      ["zlib", ">= 1.2.11", "runtime"],
+    ])
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("hello.spec")).to be_truthy
     expect(described_class.match?("SPECS/package.spec")).to be_truthy
