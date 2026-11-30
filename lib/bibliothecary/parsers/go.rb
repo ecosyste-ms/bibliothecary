@@ -186,6 +186,8 @@ module Bibliothecary
           .map(&:strip)
           .grep_v(/^#{GOMOD_COMMENT_REGEXP}/) # ignore comment lines
           .each do |line|
+            next if line.match?(/^(?:require|exclude|replace|retract)\s*\(\s*\)\s*(?:\/\/.*)?$/)
+
             if line.match(GOMOD_MULTILINE_END_REGEXP) # detect the end of a multiline
               current_multiline_category = nil
             elsif (match = line.match(GOMOD_MULTILINE_START_REGEXP)) # or, detect the start of a multiline

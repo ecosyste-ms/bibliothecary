@@ -120,6 +120,7 @@ describe Bibliothecary::Parsers::Go do
       module example.com/app
 
       require()
+      require ( )
       go 1.22
     GOMOD
 
