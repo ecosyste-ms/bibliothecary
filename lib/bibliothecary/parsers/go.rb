@@ -14,7 +14,8 @@ module Bibliothecary
       GOMOD_DEP_REGEXP = /(?<name>\S+)\s?(?<requirement>[^\s=>]+)?\s*(?<indirect>\/\/\s+indirect)?/ # the " =>" negative character class is to make sure we don't capture the delimiter for "replace" deps
       GOMOD_SINGLELINE_DEP_REGEXP = /^(?<category>require|exclude|replace|retract)\s+#{GOMOD_DEP_REGEXP}.*$/
       GOMOD_MULTILINE_DEP_REGEXP = /^#{GOMOD_DEP_REGEXP}.*$/
-      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s*\((?!\s*\))/
+      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s*\(/
+      GOMOD_EMPTY_BLOCK_REGEXP = /^(?:require|exclude|replace|retract)\s*\(\s*\)\s*(?:\/\/.*)?$/
       GOMOD_MULTILINE_END_REGEXP = /^\)/
       GOSUM_REGEXP = /^(.+)\s+(.+)\s+(.+)$/
 
@@ -164,7 +165,7 @@ module Bibliothecary
             replaced_dep = categorized_deps["replace"]
               .find do |replacement_dep|
                 replacement_dep.original_name == dep.name &&
-                  (replacement_dep.original_requirement == "*" || replacement_dep.original_requirement == dep.requirement)
+                  (replacement_dep.original_requirement.nil? || replacement_dep.original_requirement == "*" || replacement_dep.original_requirement == dep.requirement)
               end
 
             replaced_dep || dep
@@ -186,7 +187,7 @@ module Bibliothecary
           .map(&:strip)
           .grep_v(/^#{GOMOD_COMMENT_REGEXP}/) # ignore comment lines
           .each do |line|
-            next if line.match?(/^(?:require|exclude|replace|retract)\s*\(\s*\)\s*(?:\/\/.*)?$/)
+            next if line.match?(GOMOD_EMPTY_BLOCK_REGEXP)
 
             if line.match(GOMOD_MULTILINE_END_REGEXP) # detect the end of a multiline
               current_multiline_category = nil
@@ -258,12 +259,10 @@ module Bibliothecary
         if value&.start_with?("`") && value.end_with?("`")
           value[1..-2].delete("\r")
         elsif value&.start_with?("\"") && value.end_with?("\"")
-          YAML.load(value)
+          value[1..-2]
         else
           value
         end
-      rescue Psych::SyntaxError
-        value
       end
 
       # Returns our standard-ish dep Hash based on the category of dep matched ("require", "replace", etc.)

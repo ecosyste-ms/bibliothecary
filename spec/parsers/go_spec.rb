@@ -94,7 +94,6 @@ describe Bibliothecary::Parsers::Go do
                                                                                                     })
   end
 
-
   it "parses dependencies from a multiline require without whitespace before the parenthesis" do
     go_mod = <<~GOMOD
       module example.com/app
@@ -142,6 +141,22 @@ describe Bibliothecary::Parsers::Go do
     expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
       ["golang.org/x/net", "v0.17.0"],
       ["golang.org/x/crypto", "v0.14.0"],
+    ])
+  end
+
+
+  it "applies a replace directive whose original module has no version" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require example.com/a v1.0.0
+      replace example.com/a => example.com/fork v1.2.0
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["example.com/fork", "v1.2.0"],
     ])
   end
 
