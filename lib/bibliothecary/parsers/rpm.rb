@@ -54,81 +54,128 @@ module Bibliothecary
 
       def self.parse_dependency_line(line)
         # Dependencies can be comma or whitespace separated. Each dependency can
-        # have version constraints like: pkg >= 1.0. Macro and rich-dependency
-        # spans are not representable as plain package dependencies.
-        line = remove_balanced_spans(line, "(", ")", prefix: "%", replacement: "\u0001")
-        line = remove_balanced_spans(line, "{", "}", prefix: "%", replacement: "\u0001")
+        # have version constraints like: pkg >= 1.0. Macro text is preserved,
+        # while complete macro/file dependencies and rich dependencies are not
+        # representable as plain package dependencies.
+        tokens = scan_dependency_tokens(line)
         deps = []
+        index = 0
 
-        line.split(",").each do |part|
-          part = part.strip
-          next if part.empty?
-          next if part.start_with?("(")
+        while index < tokens.length
+          index += 1 while tokens[index] == ","
+          break if index >= tokens.length
 
-          tokens = part.split
-          index = 0
-          while index < tokens.length
-            name = tokens[index]
-            index += 1
-            next if name.start_with?("%", "/") || name.include?("\u0001")
-            next if name =~ /\A[<>=]+\z/
-            next if name =~ /\A([<>=]+)(\S+)\z/
-
-            requirement = nil
-            if tokens[index] =~ /\A[<>=]+\z/ && tokens[index + 1]
-              requirement = "#{tokens[index]} #{tokens[index + 1]}"
-              index += 2
-            elsif tokens[index] =~ /\A([<>=]+)(\S+)\z/
-              requirement = "#{$1} #{$2}"
-              index += 1
-            end
-
-            deps << { name: name, requirement: requirement }
+          name = tokens[index]
+          index += 1
+          if name.start_with?("(", "%", "/") || name.match?(/\A[<>=]+/)
+            index = consume_constraint(tokens, index)
+            next
           end
+
+          requirement = nil
+          if tokens[index] =~ /\A[<>=]+\z/ && tokens[index + 1] && tokens[index + 1] != ","
+            requirement = "#{tokens[index]} #{tokens[index + 1]}"
+            index += 2
+          elsif tokens[index] =~ /\A([<>=]+)(\S+)\z/
+            requirement = "#{$1} #{$2}"
+            index += 1
+          end
+
+          deps << { name: name, requirement: requirement }
         end
 
         deps
       end
 
-      def self.remove_balanced_spans(text, opening, closing, prefix: nil, replacement: nil)
-        result = +""
-        index = 0
-        start = "#{prefix}#{opening}"
+      def self.consume_constraint(tokens, index)
+        if tokens[index] =~ /\A[<>=]+\z/ && tokens[index + 1] && tokens[index + 1] != ","
+          index + 2
+        elsif tokens[index] =~ /\A[<>=]+\S+\z/
+          index + 1
+        else
+          index
+        end
+      end
 
-        while index < text.length
-          unless text[index, start.length] == start
-            result << text[index]
+      def self.scan_dependency_tokens(line)
+        tokens = []
+        current = +""
+        macro_stack = []
+        rich_depth = 0
+        token_start = true
+        index = 0
+
+        flush = lambda do
+          unless current.empty?
+            tokens << current.dup
+            current.clear
+          end
+        end
+
+        while index < line.length
+          char = line[index]
+
+          if macro_stack.empty? && rich_depth.zero? && char =~ /\s/
+            flush.call
+            token_start = true
             index += 1
             next
           end
 
-          depth = 0
-          scan = index + prefix.to_s.length
-          end_index = nil
-          while scan < text.length
-            if text[scan] == opening
-              depth += 1
-            elsif text[scan] == closing
-              depth -= 1
-              if depth.zero?
-                end_index = scan
-                break
-              end
-            end
-            scan += 1
+          if macro_stack.empty? && rich_depth.zero? && char == ","
+            flush.call
+            tokens << ","
+            token_start = true
+            index += 1
+            next
           end
 
-          if end_index
-            result << replacement if replacement
-            index = end_index + 1
-          else
-            result << text[index]
-            index += 1
+          if char == "%" && ["(", "{"].include?(line[index + 1])
+            opening = line[index + 1]
+            macro_stack << [opening, opening == "(" ? ")" : "}"]
+            current << char << opening
+            token_start = false
+            index += 2
+            next
           end
+
+          if macro_stack.any?
+            opening, closing = macro_stack.last
+            current << char
+            if char == opening
+              macro_stack << [opening, closing]
+            elsif char == closing
+              macro_stack.pop
+            end
+            index += 1
+            next
+          end
+
+          if char == "(" && token_start
+            rich_depth = 1
+            current << char
+            token_start = false
+            index += 1
+            next
+          end
+
+          if rich_depth.positive?
+            current << char
+            rich_depth += 1 if char == "("
+            rich_depth -= 1 if char == ")"
+            index += 1
+            next
+          end
+
+          current << char
+          token_start = false
+          index += 1
         end
 
-        result
+        flush.call
+        tokens
       end
+
     end
   end
 end

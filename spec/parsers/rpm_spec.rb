@@ -48,7 +48,6 @@ describe Bibliothecary::Parsers::Rpm do
     ])
   end
 
-
   it "skips macros, file paths, and rich dependencies" do
     expect(described_class.parse_dependency_line("%{name}")).to eq([])
     expect(described_class.parse_dependency_line("%(echo foo bar)")).to eq([])
@@ -76,6 +75,34 @@ describe Bibliothecary::Parsers::Rpm do
   it "keeps capabilities after a file path" do
     expect(described_class.parse_dependency_line("/bin/sh openssl >= 3.0.0")).to eq([
       { name: "openssl", requirement: ">= 3.0.0" },
+    ])
+  end
+
+  it "preserves macros in version constraints" do
+    expect(described_class.parse_dependency_line("foo-libs = %{version}-%{release}")).to eq([
+      { name: "foo-libs", requirement: "= %{version}-%{release}" },
+    ])
+  end
+
+  it "preserves embedded macros in dependency names" do
+    expect(described_class.parse_dependency_line("glibc%{?_isa} >= 2.28")).to eq([
+      { name: "glibc%{?_isa}", requirement: ">= 2.28" },
+    ])
+  end
+
+  it "consumes constraints after skipped dependency names" do
+    expect(described_class.parse_dependency_line("%{python3}-devel >= 3.8")).to eq([])
+    expect(described_class.parse_dependency_line("%{python3}-devel >=3.8")).to eq([])
+    expect(described_class.parse_dependency_line("/usr/bin/pkg-config >= 0.29")).to eq([])
+    expect(described_class.parse_dependency_line("/usr/bin/pkg-config >=0.29")).to eq([])
+  end
+
+  it "skips balanced rich dependency groups" do
+    expect(described_class.parse_dependency_line("foo (bar or baz)")).to eq([
+      { name: "foo", requirement: nil },
+    ])
+    expect(described_class.parse_dependency_line("(foo or bar) baz")).to eq([
+      { name: "baz", requirement: nil },
     ])
   end
 
