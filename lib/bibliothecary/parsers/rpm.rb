@@ -53,34 +53,81 @@ module Bibliothecary
       end
 
       def self.parse_dependency_line(line)
-        # Dependencies can be comma or whitespace separated
-        # Each dependency can have version constraints like: pkg >= 1.0
-        # Also filter out RPM macros like %{name}
+        # Dependencies can be comma or whitespace separated. Each dependency can
+        # have version constraints like: pkg >= 1.0. Macro and rich-dependency
+        # spans are not representable as plain package dependencies.
+        line = remove_balanced_spans(line, "(", ")", prefix: "%")
+        line = remove_balanced_spans(line, "{", "}", prefix: "%")
+        line = remove_balanced_spans(line, "(", ")")
         deps = []
 
-        tokens = line.gsub(",", " ").split(/\s+/)
-        index = 0
-        while index < tokens.length
-          name = tokens[index]
-          index += 1
-          next if name.empty?
-          if name =~ /\A[<>=]+\z/
-            index += 1 if tokens[index]
-            next
-          end
-          next if name.start_with?("%") # Skip RPM macros
-          next if name.start_with?("/") # Skip file paths like /bin/sh
+        line.split(",").each do |part|
+          part = part.strip
+          next if part.empty?
+          next if part.start_with?("(", "%", "/")
 
-          requirement = nil
-          if tokens[index] =~ /\A[<>=]+\z/ && tokens[index + 1]
-            requirement = "#{tokens[index]} #{tokens[index + 1]}"
-            index += 2
-          end
+          tokens = part.split
+          index = 0
+          while index < tokens.length
+            name = tokens[index]
+            index += 1
+            next if name.start_with?("%", "/")
+            next if name =~ /\A[<>=]+\z/
+            next if name =~ /\A([<>=]+)(\S+)\z/
 
-          deps << { name: name, requirement: requirement }
+            requirement = nil
+            if tokens[index] =~ /\A[<>=]+\z/ && tokens[index + 1]
+              requirement = "#{tokens[index]} #{tokens[index + 1]}"
+              index += 2
+            elsif tokens[index] =~ /\A([<>=]+)(\S+)\z/
+              requirement = "#{$1} #{$2}"
+              index += 1
+            end
+
+            deps << { name: name, requirement: requirement }
+          end
         end
 
         deps
+      end
+
+      def self.remove_balanced_spans(text, opening, closing, prefix: nil)
+        result = +""
+        index = 0
+        start = "#{prefix}#{opening}"
+
+        while index < text.length
+          unless text[index, start.length] == start
+            result << text[index]
+            index += 1
+            next
+          end
+
+          depth = 0
+          scan = index + prefix.to_s.length
+          end_index = nil
+          while scan < text.length
+            if text[scan] == opening
+              depth += 1
+            elsif text[scan] == closing
+              depth -= 1
+              if depth.zero?
+                end_index = scan
+                break
+              end
+            end
+            scan += 1
+          end
+
+          if end_index
+            index = end_index + 1
+          else
+            result << text[index]
+            index += 1
+          end
+        end
+
+        result
       end
     end
   end

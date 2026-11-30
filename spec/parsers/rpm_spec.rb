@@ -30,7 +30,6 @@ describe Bibliothecary::Parsers::Rpm do
     })
   end
 
-
   it "parses whitespace-separated dependencies with version constraints" do
     spec = <<~SPEC
       Name: demo
@@ -46,6 +45,29 @@ describe Bibliothecary::Parsers::Rpm do
       ["make", "*", "build"],
       ["openssl", ">= 3.0.0", "runtime"],
       ["zlib", ">= 1.2.11", "runtime"],
+    ])
+  end
+
+
+  it "skips macros, file paths, and rich dependencies" do
+    expect(described_class.parse_dependency_line("%{name}")).to eq([])
+    expect(described_class.parse_dependency_line("%(echo foo bar)")).to eq([])
+    expect(described_class.parse_dependency_line("/bin/sh")).to eq([])
+    expect(described_class.parse_dependency_line("(foo or bar)")).to eq([])
+    expect(described_class.parse_dependency_line("(pkgA >= 1.0 with pkgA < 2.0)")).to eq([])
+  end
+
+  it "parses an operator without a following space" do
+    expect(described_class.parse_dependency_line("foo >=1.0")).to eq([
+      { name: "foo", requirement: ">= 1.0" },
+    ])
+  end
+
+  it "parses mixed comma and whitespace separators" do
+    expect(described_class.parse_dependency_line("foo >= 1.0, bar baz >=2.0")).to eq([
+      { name: "foo", requirement: ">= 1.0" },
+      { name: "bar", requirement: nil },
+      { name: "baz", requirement: ">= 2.0" },
     ])
   end
 
