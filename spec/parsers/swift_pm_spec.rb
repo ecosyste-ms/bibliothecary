@@ -20,6 +20,25 @@ describe Bibliothecary::Parsers::SwiftPM do
     })
   end
 
+  it "parses dependencies declared with half-open version ranges" do
+    package_swift = <<~SWIFT
+      // swift-tools-version:5.9
+      import PackageDescription
+      let package = Package(
+        name: "DemoApp",
+        dependencies: [
+          .package(url: "https://github.com/apple/swift-nio.git", "2.0.0"..<"3.0.0")
+        ]
+      )
+    SWIFT
+
+    dependencies = described_class.parse_package_swift(package_swift).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["github.com/apple/swift-nio", "2.0.0 - 3.0.0"],
+    ])
+  end
+
   it "parses dependencies from Package.resolved" do
     expect(described_class.analyse_contents("Package.resolved", load_fixture("Package.resolved"))).to eq({
       platform: "swiftpm",
