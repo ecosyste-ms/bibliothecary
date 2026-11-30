@@ -94,6 +94,102 @@ describe Bibliothecary::Parsers::Go do
                                                                                                     })
   end
 
+  it "parses dependencies from a multiline require without whitespace before the parenthesis" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      go 1.22
+
+      require(
+        golang.org/x/net v0.17.0
+        golang.org/x/crypto v0.14.0
+      )
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["golang.org/x/net", "v0.17.0"],
+      ["golang.org/x/crypto", "v0.14.0"],
+    ])
+  end
+
+  it "ignores an empty require block that closes on the same line" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require()
+      require ( )
+      go 1.22
+    GOMOD
+
+    expect(described_class.parse_go_mod(go_mod).dependencies).to eq([])
+  end
+
+  it "decodes quoted module paths and versions" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require(
+        "golang.org/x/net" "v0.17.0"
+        `golang.org/x/crypto` `v0.14.0`
+      )
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["golang.org/x/net", "v0.17.0"],
+      ["golang.org/x/crypto", "v0.14.0"],
+    ])
+  end
+
+  it "applies a replace directive whose original module has no version" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require example.com/a v1.0.0
+      replace example.com/a => example.com/fork v1.2.0
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["example.com/fork", "v1.2.0"],
+    ])
+  end
+
+  it "prefers an exact replacement over an unversioned replacement" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require example.com/a v1.0.0
+      replace example.com/a => example.com/default v1.2.0
+      replace example.com/a v1.0.0 => example.com/specific v1.3.0
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["example.com/specific", "v1.3.0"],
+    ])
+  end
+
+  it "parses a quoted replacement path containing spaces" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require example.com/a v1.0.0
+      replace example.com/a => "../local fork"
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["../local fork", "*"],
+    ])
+  end
+
   it "parses depenencies from go.sum" do
     expect(described_class.analyse_contents("go.sum", load_fixture("go.sum"))).to eq({
                                                                                        platform: "go",

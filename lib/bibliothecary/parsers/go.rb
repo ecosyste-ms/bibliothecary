@@ -14,7 +14,8 @@ module Bibliothecary
       GOMOD_DEP_REGEXP = /(?<name>\S+)\s?(?<requirement>[^\s=>]+)?\s*(?<indirect>\/\/\s+indirect)?/ # the " =>" negative character class is to make sure we don't capture the delimiter for "replace" deps
       GOMOD_SINGLELINE_DEP_REGEXP = /^(?<category>require|exclude|replace|retract)\s+#{GOMOD_DEP_REGEXP}.*$/
       GOMOD_MULTILINE_DEP_REGEXP = /^#{GOMOD_DEP_REGEXP}.*$/
-      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s+\(/
+      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s*\(/
+      GOMOD_EMPTY_BLOCK_REGEXP = /^(?:require|exclude|replace|retract)\s*\(\s*\)\s*(?:\/\/.*)?$/
       GOMOD_MULTILINE_END_REGEXP = /^\)/
       GOSUM_REGEXP = /^(.+)\s+(.+)\s+(.+)$/
 
@@ -161,11 +162,12 @@ module Bibliothecary
             # NOTE: The "replace" directive doesn't actually change the version reported from Go (e.g. "go mod graph"), it only changes
             # the *source code*. So by replacing the deps here, we're giving more honest results than you'd get when asking go
             # about the versions used.
-            replaced_dep = categorized_deps["replace"]
-              .find do |replacement_dep|
-                replacement_dep.original_name == dep.name &&
-                  (replacement_dep.original_requirement == "*" || replacement_dep.original_requirement == dep.requirement)
+            replacements = categorized_deps["replace"]
+              .select do |replacement_dep|
+                replacement_dep.original_name == dep.name
               end
+            replaced_dep = replacements.find { |replacement_dep| replacement_dep.original_requirement == dep.requirement } ||
+                           replacements.find { |replacement_dep| replacement_dep.original_requirement.nil? || replacement_dep.original_requirement == "*" }
 
             replaced_dep || dep
           end
@@ -186,6 +188,8 @@ module Bibliothecary
           .map(&:strip)
           .grep_v(/^#{GOMOD_COMMENT_REGEXP}/) # ignore comment lines
           .each do |line|
+            next if line.match?(GOMOD_EMPTY_BLOCK_REGEXP)
+
             if line.match(GOMOD_MULTILINE_END_REGEXP) # detect the end of a multiline
               current_multiline_category = nil
             elsif (match = line.match(GOMOD_MULTILINE_START_REGEXP)) # or, detect the start of a multiline
@@ -252,18 +256,43 @@ module Bibliothecary
         end
       end
 
+      def self.decode_go_mod_string(value)
+        if value&.start_with?("`") && value.end_with?("`")
+          value[1..-2].delete("\r")
+        elsif value&.start_with?("\"") && value.end_with?("\"")
+          value[1..-2]
+        else
+          value
+        end
+      end
+
+      def self.scan_go_mod_tokens(value)
+        tokens = []
+        position = 0
+        token_regexp = /\G\s*(?<token>`[^`]*`|"(?:\\.|[^"\\])*"|\S+)/
+
+        while (match = token_regexp.match(value, position))
+          tokens << match[:token]
+          position = match.end(0)
+        end
+
+        tokens
+      end
+
       # Returns our standard-ish dep Hash based on the category of dep matched ("require", "replace", etc.)
       def self.go_mod_category_relative_dep(category:, line:, match:, source: nil)
+        name = decode_go_mod_string(match[:name])
+        requirement = decode_go_mod_string(match[:requirement])
         case category
         when "replace"
           replacement_dep = line.split(GOMOD_REPLACEMENT_SEPARATOR_REGEXP, 2).last
-          replacement_match = replacement_dep.match(GOMOD_DEP_REGEXP)
+          replacement_tokens = scan_go_mod_tokens(replacement_dep)
           Dependency.new(
             platform: platform_name,
-            original_name: match[:name],
-            original_requirement: match[:requirement],
-            name: replacement_match[:name],
-            requirement: replacement_match[:requirement],
+            original_name: name,
+            original_requirement: requirement,
+            name: decode_go_mod_string(replacement_tokens[0]),
+            requirement: decode_go_mod_string(replacement_tokens[1]&.start_with?("//") ? nil : replacement_tokens[1]),
             type: "runtime",
             direct: !match[:indirect],
             source: source
@@ -271,8 +300,8 @@ module Bibliothecary
         when "retract"
           Dependency.new(
             platform: platform_name,
-            name: match[:name],
-            requirement: match[:requirement],
+            name: name,
+            requirement: requirement,
             type: "runtime",
             deprecated: true,
             direct: !match[:indirect],
@@ -281,8 +310,8 @@ module Bibliothecary
         else
           Dependency.new(
             platform: platform_name,
-            name: match[:name],
-            requirement: match[:requirement],
+            name: name,
+            requirement: requirement,
             type: "runtime",
             direct: !match[:indirect],
             source: source
