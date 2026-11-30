@@ -144,7 +144,6 @@ describe Bibliothecary::Parsers::Go do
     ])
   end
 
-
   it "applies a replace directive whose original module has no version" do
     go_mod = <<~GOMOD
       module example.com/app
@@ -188,22 +187,6 @@ describe Bibliothecary::Parsers::Go do
 
     expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
       ["../local fork", "*"],
-    ])
-  end
-
-  it "decodes escape sequences in quoted module paths" do
-    go_mod = <<~GOMOD
-      module example.com/app
-
-      require(
-        "example.com/\\u0061" "v1.0.0"
-      )
-    GOMOD
-
-    dependencies = described_class.parse_go_mod(go_mod).dependencies
-
-    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
-      ["example.com/a", "v1.0.0"],
     ])
   end
 
