@@ -56,22 +56,21 @@ module Bibliothecary
         # Dependencies can be comma or whitespace separated. Each dependency can
         # have version constraints like: pkg >= 1.0. Macro and rich-dependency
         # spans are not representable as plain package dependencies.
-        line = remove_balanced_spans(line, "(", ")", prefix: "%")
-        line = remove_balanced_spans(line, "{", "}", prefix: "%")
-        line = remove_balanced_spans(line, "(", ")")
+        line = remove_balanced_spans(line, "(", ")", prefix: "%", replacement: "\u0001")
+        line = remove_balanced_spans(line, "{", "}", prefix: "%", replacement: "\u0001")
         deps = []
 
         line.split(",").each do |part|
           part = part.strip
           next if part.empty?
-          next if part.start_with?("(", "%", "/")
+          next if part.start_with?("(")
 
           tokens = part.split
           index = 0
           while index < tokens.length
             name = tokens[index]
             index += 1
-            next if name.start_with?("%", "/")
+            next if name.start_with?("%", "/") || name.include?("\u0001")
             next if name =~ /\A[<>=]+\z/
             next if name =~ /\A([<>=]+)(\S+)\z/
 
@@ -91,7 +90,7 @@ module Bibliothecary
         deps
       end
 
-      def self.remove_balanced_spans(text, opening, closing, prefix: nil)
+      def self.remove_balanced_spans(text, opening, closing, prefix: nil, replacement: nil)
         result = +""
         index = 0
         start = "#{prefix}#{opening}"
@@ -120,6 +119,7 @@ module Bibliothecary
           end
 
           if end_index
+            result << replacement if replacement
             index = end_index + 1
           else
             result << text[index]

@@ -63,6 +63,22 @@ describe Bibliothecary::Parsers::Rpm do
     ])
   end
 
+  it "does not emit suffixes attached to macro expansions" do
+    expect(described_class.parse_dependency_line("%{python3}-devel")).to eq([])
+  end
+
+  it "preserves parentheses inside capability names" do
+    expect(described_class.parse_dependency_line("libbar-devel(x86-64) >= 2.2")).to eq([
+      { name: "libbar-devel(x86-64)", requirement: ">= 2.2" },
+    ])
+  end
+
+  it "keeps capabilities after a file path" do
+    expect(described_class.parse_dependency_line("/bin/sh openssl >= 3.0.0")).to eq([
+      { name: "openssl", requirement: ">= 3.0.0" },
+    ])
+  end
+
   it "parses mixed comma and whitespace separators" do
     expect(described_class.parse_dependency_line("foo >= 1.0, bar baz >=2.0")).to eq([
       { name: "foo", requirement: ">= 1.0" },
