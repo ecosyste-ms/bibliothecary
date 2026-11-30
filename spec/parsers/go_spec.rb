@@ -160,6 +160,53 @@ describe Bibliothecary::Parsers::Go do
     ])
   end
 
+  it "prefers an exact replacement over an unversioned replacement" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require example.com/a v1.0.0
+      replace example.com/a => example.com/default v1.2.0
+      replace example.com/a v1.0.0 => example.com/specific v1.3.0
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["example.com/specific", "v1.3.0"],
+    ])
+  end
+
+  it "parses a quoted replacement path containing spaces" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require example.com/a v1.0.0
+      replace example.com/a => "../local fork"
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["../local fork", "*"],
+    ])
+  end
+
+  it "decodes escape sequences in quoted module paths" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require(
+        "example.com/\\u0061" "v1.0.0"
+      )
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["example.com/a", "v1.0.0"],
+    ])
+  end
+
   it "parses depenencies from go.sum" do
     expect(described_class.analyse_contents("go.sum", load_fixture("go.sum"))).to eq({
                                                                                        platform: "go",

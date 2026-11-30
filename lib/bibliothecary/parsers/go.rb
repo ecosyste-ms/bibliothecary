@@ -162,11 +162,12 @@ module Bibliothecary
             # NOTE: The "replace" directive doesn't actually change the version reported from Go (e.g. "go mod graph"), it only changes
             # the *source code*. So by replacing the deps here, we're giving more honest results than you'd get when asking go
             # about the versions used.
-            replaced_dep = categorized_deps["replace"]
-              .find do |replacement_dep|
-                replacement_dep.original_name == dep.name &&
-                  (replacement_dep.original_requirement.nil? || replacement_dep.original_requirement == "*" || replacement_dep.original_requirement == dep.requirement)
+            replacements = categorized_deps["replace"]
+              .select do |replacement_dep|
+                replacement_dep.original_name == dep.name
               end
+            replaced_dep = replacements.find { |replacement_dep| replacement_dep.original_requirement == dep.requirement } ||
+                           replacements.find { |replacement_dep| replacement_dep.original_requirement.nil? || replacement_dep.original_requirement == "*" }
 
             replaced_dep || dep
           end
@@ -259,10 +260,44 @@ module Bibliothecary
         if value&.start_with?("`") && value.end_with?("`")
           value[1..-2].delete("\r")
         elsif value&.start_with?("\"") && value.end_with?("\"")
-          value[1..-2]
+          decode_go_mod_quoted_string(value[1..-2])
         else
           value
         end
+      end
+
+      def self.decode_go_mod_quoted_string(value)
+        escapes = {
+          "a" => "\a", "b" => "\b", "f" => "\f", "n" => "\n",
+          "r" => "\r", "t" => "\t", "v" => "\v", "\\" => "\\",
+          "\"" => "\"", "'" => "'",
+        }
+
+        value.gsub(/\\(?:([abfnrtv\\"'])|x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([0-7]{1,3}))/) do
+          match = Regexp.last_match
+          if match[1]
+            escapes[match[1]]
+          elsif match[2]
+            match[2].to_i(16).chr
+          elsif match[3] || match[4]
+            (match[3] || match[4]).to_i(16).chr(Encoding::UTF_8)
+          else
+            match[5].to_i(8).chr
+          end
+        end
+      end
+
+      def self.scan_go_mod_tokens(value)
+        tokens = []
+        position = 0
+        token_regexp = /\G\s*(?<token>`[^`]*`|"(?:\\.|[^"\\])*"|\S+)/
+
+        while (match = token_regexp.match(value, position))
+          tokens << match[:token]
+          position = match.end(0)
+        end
+
+        tokens
       end
 
       # Returns our standard-ish dep Hash based on the category of dep matched ("require", "replace", etc.)
@@ -272,13 +307,13 @@ module Bibliothecary
         case category
         when "replace"
           replacement_dep = line.split(GOMOD_REPLACEMENT_SEPARATOR_REGEXP, 2).last
-          replacement_match = replacement_dep.match(GOMOD_DEP_REGEXP)
+          replacement_tokens = scan_go_mod_tokens(replacement_dep)
           Dependency.new(
             platform: platform_name,
             original_name: name,
             original_requirement: requirement,
-            name: decode_go_mod_string(replacement_match[:name]),
-            requirement: decode_go_mod_string(replacement_match[:requirement]),
+            name: decode_go_mod_string(replacement_tokens[0]),
+            requirement: decode_go_mod_string(replacement_tokens[1]&.start_with?("//") ? nil : replacement_tokens[1]),
             type: "runtime",
             direct: !match[:indirect],
             source: source
