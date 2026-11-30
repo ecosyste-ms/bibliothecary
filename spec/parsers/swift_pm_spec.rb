@@ -20,7 +20,6 @@ describe Bibliothecary::Parsers::SwiftPM do
     })
   end
 
-
   it "parses dependencies declared with half-open version ranges" do
     package_swift = <<~SWIFT
       // swift-tools-version:5.9
