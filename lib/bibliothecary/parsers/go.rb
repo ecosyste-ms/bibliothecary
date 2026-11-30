@@ -14,7 +14,7 @@ module Bibliothecary
       GOMOD_DEP_REGEXP = /(?<name>\S+)\s?(?<requirement>[^\s=>]+)?\s*(?<indirect>\/\/\s+indirect)?/ # the " =>" negative character class is to make sure we don't capture the delimiter for "replace" deps
       GOMOD_SINGLELINE_DEP_REGEXP = /^(?<category>require|exclude|replace|retract)\s+#{GOMOD_DEP_REGEXP}.*$/
       GOMOD_MULTILINE_DEP_REGEXP = /^#{GOMOD_DEP_REGEXP}.*$/
-      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s*\(/
+      GOMOD_MULTILINE_START_REGEXP = /^(?<category>require|exclude|replace|retract)\s*\((?!\s*\))/
       GOMOD_MULTILINE_END_REGEXP = /^\)/
       GOSUM_REGEXP = /^(.+)\s+(.+)\s+(.+)$/
 
@@ -252,18 +252,32 @@ module Bibliothecary
         end
       end
 
+      def self.decode_go_mod_string(value)
+        if value&.start_with?("`") && value.end_with?("`")
+          value[1..-2].delete("\r")
+        elsif value&.start_with?("\"") && value.end_with?("\"")
+          YAML.load(value)
+        else
+          value
+        end
+      rescue Psych::SyntaxError
+        value
+      end
+
       # Returns our standard-ish dep Hash based on the category of dep matched ("require", "replace", etc.)
       def self.go_mod_category_relative_dep(category:, line:, match:, source: nil)
+        name = decode_go_mod_string(match[:name])
+        requirement = decode_go_mod_string(match[:requirement])
         case category
         when "replace"
           replacement_dep = line.split(GOMOD_REPLACEMENT_SEPARATOR_REGEXP, 2).last
           replacement_match = replacement_dep.match(GOMOD_DEP_REGEXP)
           Dependency.new(
             platform: platform_name,
-            original_name: match[:name],
-            original_requirement: match[:requirement],
-            name: replacement_match[:name],
-            requirement: replacement_match[:requirement],
+            original_name: name,
+            original_requirement: requirement,
+            name: decode_go_mod_string(replacement_match[:name]),
+            requirement: decode_go_mod_string(replacement_match[:requirement]),
             type: "runtime",
             direct: !match[:indirect],
             source: source
@@ -271,8 +285,8 @@ module Bibliothecary
         when "retract"
           Dependency.new(
             platform: platform_name,
-            name: match[:name],
-            requirement: match[:requirement],
+            name: name,
+            requirement: requirement,
             type: "runtime",
             deprecated: true,
             direct: !match[:indirect],
@@ -281,8 +295,8 @@ module Bibliothecary
         else
           Dependency.new(
             platform: platform_name,
-            name: match[:name],
-            requirement: match[:requirement],
+            name: name,
+            requirement: requirement,
             type: "runtime",
             direct: !match[:indirect],
             source: source

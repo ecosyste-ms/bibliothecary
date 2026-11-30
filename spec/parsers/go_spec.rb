@@ -115,6 +115,35 @@ describe Bibliothecary::Parsers::Go do
     ])
   end
 
+  it "ignores an empty require block that closes on the same line" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require()
+      go 1.22
+    GOMOD
+
+    expect(described_class.parse_go_mod(go_mod).dependencies).to eq([])
+  end
+
+  it "decodes quoted module paths and versions" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require(
+        "golang.org/x/net" "v0.17.0"
+        `golang.org/x/crypto` `v0.14.0`
+      )
+    GOMOD
+
+    dependencies = described_class.parse_go_mod(go_mod).dependencies
+
+    expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
+      ["golang.org/x/net", "v0.17.0"],
+      ["golang.org/x/crypto", "v0.14.0"],
+    ])
+  end
+
   it "parses depenencies from go.sum" do
     expect(described_class.analyse_contents("go.sum", load_fixture("go.sum"))).to eq({
                                                                                        platform: "go",
