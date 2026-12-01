@@ -22,6 +22,43 @@ describe Bibliothecary::Parsers::Cargo do
                                                                                              })
   end
 
+  it "parses a Cargo.toml without dev-dependencies" do
+    cargo_toml = <<~TOML
+      [package]
+      name = "demo"
+
+      [dependencies]
+      serde = "1.0"
+    TOML
+
+    expect(described_class.parse_manifest(cargo_toml, options: { filename: "Cargo.toml" }).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "cargo", name: "serde", requirement: "1.0", type: "runtime", source: "Cargo.toml"),
+    ])
+  end
+
+  it "parses a Cargo.toml without runtime dependencies" do
+    cargo_toml = <<~TOML
+      [package]
+      name = "demo"
+
+      [dev-dependencies]
+      tempfile = "3"
+    TOML
+
+    expect(described_class.parse_manifest(cargo_toml, options: { filename: "Cargo.toml" }).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "cargo", name: "tempfile", requirement: "3", type: "development", source: "Cargo.toml"),
+    ])
+  end
+
+  it "parses a Cargo.toml without dependency tables" do
+    cargo_toml = <<~TOML
+      [package]
+      name = "demo"
+    TOML
+
+    expect(described_class.parse_manifest(cargo_toml).dependencies).to eq([])
+  end
+
   it "parses dependencies from Cargo.lock" do
     result = described_class.analyse_contents("Cargo.lock", load_fixture("Cargo.lock"))
     expect(result).to include({
