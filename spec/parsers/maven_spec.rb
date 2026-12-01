@@ -303,6 +303,50 @@ RSpec.describe Bibliothecary::Parsers::Maven do
                                                                                                                     })
   end
 
+  it "parses dependencies from build.mill" do
+    expect(described_class.analyse_contents("build.mill", load_fixture("mill/build.mill"))).to eq({
+      platform: "maven",
+      path: "build.mill",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi:upickle", requirement: "3.1.3", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.slf4j:slf4j-api", requirement: "1.7.36", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.lwjgl:lwjgl", requirement: "3.3.3", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scala-js:scalajs-dom", requirement: "2.8.0", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scalameta:semanticdb-scalac", requirement: "4.8.15", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core", requirement: "$catsVersion", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi:utest", requirement: "0.8.2", type: "runtime", source: "build.mill"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses dependencies from build.sc" do
+    expect(described_class.analyse_contents("build.sc", load_fixture("mill/build.sc"))).to eq({
+      platform: "maven",
+      path: "build.sc",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core", requirement: "2.9.0", type: "runtime", source: "build.sc"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.google.guava:guava", requirement: "33.0.0-jre", type: "runtime", source: "build.sc"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses Mill dependencies without a version" do
+    expect(described_class.parse_mill('def mvnDeps = Seq(mvn"com.example:example-bom-managed")').dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.example:example-bom-managed", requirement: "*", type: "runtime"),
+    ])
+  end
+
+  it "matches Mill build files" do
+    expect(described_class.match?("build.mill")).to be(true)
+    expect(described_class.match?("sub/build.sc")).to be(true)
+  end
+
   it "parses dependencies from ivy.xml" do
     expect(described_class.analyse_contents("ivy.xml", load_fixture("ivy.xml"))).to eq({
                                                                                          platform: "maven",

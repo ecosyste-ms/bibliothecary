@@ -66,8 +66,11 @@ module Bibliothecary
       # e.g. "[info]  "
       SBT_IGNORE_REGEXP = /^\[info\]\s*$/
 
+      # e.g. ivy"org.typelevel::cats-core:2.9.0", mvn"org.scala-js::scalajs-dom::2.8.0" or mvn"org.lwjgl:lwjgl:3.3.3;classifier=natives-linux"
+      MILL_DEP_REGEXP = /\b(?:ivy|mvn)"([^":;\s]+):{1,3}([^":;\s]+)(?::{1,2}([^":;\s]+))?(?:;[^"]*)?"/
+
       def self.file_patterns
-        ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml"]
+        ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml", "build.mill", "build.sc"]
       end
 
       # Copied from the "strings-ansi" gem, because it seems abandoned: https://github.com/piotrmurach/strings-ansi/pull/2
@@ -107,6 +110,10 @@ module Bibliothecary
           match_filename("build.gradle.kts", case_insensitive: true) => {
             kind: "manifest",
             parser: :parse_gradle_kts,
+          },
+          match_filenames("build.mill", "build.sc") => {
+            kind: "manifest",
+            parser: :parse_mill,
           },
           ->(path) { ivy_report_path?(path) } => {
             content_matcher: :ivy_report?,
@@ -622,6 +629,19 @@ module Bibliothecary
               platform: platform_name
             )
           end
+        ParserResult.new(dependencies: dependencies)
+      end
+
+      def self.parse_mill(file_contents, options: {})
+        dependencies = file_contents.scan(MILL_DEP_REGEXP).map do |(group, artifact_id, version)|
+          Dependency.new(
+            name: [group, artifact_id].join(":"),
+            requirement: version || "*",
+            type: "runtime",
+            source: options.fetch(:filename, nil),
+            platform: platform_name
+          )
+        end
         ParserResult.new(dependencies: dependencies)
       end
 
