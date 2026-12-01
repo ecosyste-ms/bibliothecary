@@ -151,7 +151,8 @@ module Bibliothecary
               # the name of the real dependency is contained in the requirement with the version
               requirement.gsub!("npm:", "")
               original_name = name
-              name, _, requirement = requirement.rpartition("@")
+              name, _, version = requirement.rpartition("@")
+              name, requirement = name.empty? ? [requirement, "*"] : [name, version]
             end
 
             Dependency.new(

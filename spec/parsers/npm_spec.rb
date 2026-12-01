@@ -40,6 +40,24 @@ describe Bibliothecary::Parsers::NPM do
                                                                                                  })
   end
 
+  it "parses unversioned npm: aliases from package.json" do
+    package_json = JSON.generate({
+      "name" => "demo",
+      "version" => "1.0.0",
+      "dependencies" => {
+        "my-lodash" => "npm:lodash",
+        "my-babel" => "npm:@babel/core",
+        "my-zod" => "npm:@scope/zod@^3.0.0",
+      },
+    })
+
+    expect(described_class.parse_manifest(package_json, options: { filename: "package.json" }).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "npm", name: "lodash", requirement: "*", original_name: "my-lodash", original_requirement: "*", type: "runtime", local: false, source: "package.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "@babel/core", requirement: "*", original_name: "my-babel", original_requirement: "*", type: "runtime", local: false, source: "package.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "@scope/zod", requirement: "^3.0.0", original_name: "my-zod", original_requirement: "^3.0.0", type: "runtime", local: false, source: "package.json"),
+    ])
+  end
+
   it "parses dependencies from npm-shrinkwrap.json" do
     expect(described_class.analyse_contents("npm-shrinkwrap.json", load_fixture("npm-shrinkwrap.json"))).to include({
                                                                                                                       platform: "npm",
