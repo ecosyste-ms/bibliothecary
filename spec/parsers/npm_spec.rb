@@ -58,6 +58,22 @@ describe Bibliothecary::Parsers::NPM do
     ])
   end
 
+  it "parses npm: aliases from devDependencies in package.json" do
+    package_json = JSON.generate({
+      "name" => "demo",
+      "version" => "1.0.0",
+      "devDependencies" => {
+        "vite" => "npm:rolldown-vite@^7.0.0",
+        "tsgo" => "npm:@typescript/native-preview",
+      },
+    })
+
+    expect(described_class.parse_manifest(package_json, options: { filename: "package.json" }).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "npm", name: "rolldown-vite", requirement: "^7.0.0", original_name: "vite", original_requirement: "^7.0.0", type: "development", local: false, source: "package.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "@typescript/native-preview", requirement: "*", original_name: "tsgo", original_requirement: "*", type: "development", local: false, source: "package.json"),
+    ])
+  end
+
   it "parses dependencies from npm-shrinkwrap.json" do
     expect(described_class.analyse_contents("npm-shrinkwrap.json", load_fixture("npm-shrinkwrap.json"))).to include({
                                                                                                                       platform: "npm",
