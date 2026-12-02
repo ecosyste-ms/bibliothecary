@@ -82,6 +82,36 @@ describe Bibliothecary::Parsers::Cargo do
     ])
   end
 
+  it "parses build and target-specific dependency tables" do
+    cargo_toml = <<~TOML
+      [package]
+      name = "demo"
+
+      [dependencies]
+      serde = "1.0"
+
+      [build-dependencies]
+      cc = "1.0"
+
+      [target.'cfg(windows)'.dependencies]
+      windows-sys = "0.52"
+
+      [target.'cfg(unix)'.dev-dependencies]
+      tempfile = "3"
+
+      [target.x86_64-unknown-linux-gnu.build-dependencies]
+      pkg-config = "0.3"
+    TOML
+
+    expect(described_class.parse_manifest(cargo_toml, options: { filename: "Cargo.toml" }).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "cargo", name: "serde", requirement: "1.0", type: "runtime", source: "Cargo.toml"),
+      Bibliothecary::Dependency.new(platform: "cargo", name: "cc", requirement: "1.0", type: "build", source: "Cargo.toml"),
+      Bibliothecary::Dependency.new(platform: "cargo", name: "windows-sys", requirement: "0.52", type: "runtime", source: "Cargo.toml"),
+      Bibliothecary::Dependency.new(platform: "cargo", name: "tempfile", requirement: "3", type: "development", source: "Cargo.toml"),
+      Bibliothecary::Dependency.new(platform: "cargo", name: "pkg-config", requirement: "0.3", type: "build", source: "Cargo.toml"),
+    ])
+  end
+
   it "parses dependencies from Cargo.lock" do
     result = described_class.analyse_contents("Cargo.lock", load_fixture("Cargo.lock"))
     expect(result).to include({
