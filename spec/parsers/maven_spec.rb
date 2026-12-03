@@ -430,6 +430,23 @@ RSpec.describe Bibliothecary::Parsers::Maven do
                                                                                                                                                              })
   end
 
+  it "ignores ivy reports in sbt build output directories" do
+    contents = load_fixture("ivy_reports/com.example-hello_2.12-compile.xml")
+    [
+      "target/scala-2.11/resolution-cache/reports/com.example-hello_2.12-compile.xml",
+      "spark-1.3.0/assembly/target/resolution-cache/reports/com.example-hello_2.12-compile.xml",
+      "project/target/resolution-cache/reports/com.example-hello_2.12-compile.xml",
+    ].each do |path|
+      expect(described_class.match?(path, contents)).to be(false)
+    end
+  end
+
+  it "matches ivy reports outside of build output directories" do
+    contents = load_fixture("ivy_reports/com.example-hello_2.12-compile.xml")
+    expect(described_class.match?("reports/target.xml", contents)).to be(true)
+    expect(described_class.match?("targets/com.example-hello_2.12-compile.xml", contents)).to be(true)
+  end
+
   it "reports success: false on a broken ivy report" do
     expect(described_class.analyse_contents("missing_info.xml", load_fixture("ivy_reports/missing_info.xml"))).to match({
                                                                                                                           platform: "maven",

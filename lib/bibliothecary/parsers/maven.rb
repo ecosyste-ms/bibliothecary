@@ -47,6 +47,10 @@ module Bibliothecary
       MAVEN_PROPERTY_REGEXP = /\$\{(.+?)\}/
       MAX_DEPTH = 5
 
+      # sbt writes per-configuration ivy reports under target/**/resolution-cache/reports/;
+      # those are build output, not source files.
+      IVY_REPORT_IGNORED_DIRS = %w[target resolution-cache].freeze
+
       # e.g. "[info]  test:"
       SBT_TYPE_REGEXP = /^\[info\]\s+([-\w]+):$/
 
@@ -104,7 +108,7 @@ module Bibliothecary
             kind: "manifest",
             parser: :parse_gradle_kts,
           },
-          match_extension(".xml", case_insensitive: true) => {
+          ->(path) { ivy_report_path?(path) } => {
             content_matcher: :ivy_report?,
             kind: "lockfile",
             parser: :parse_ivy_report,
@@ -163,6 +167,10 @@ module Bibliothecary
           )
         end
         ParserResult.new(dependencies: dependencies)
+      end
+
+      def self.ivy_report_path?(path)
+        path.downcase.end_with?(".xml") && (path.split("/")[0...-1] & IVY_REPORT_IGNORED_DIRS).empty?
       end
 
       def self.ivy_report?(file_contents)
