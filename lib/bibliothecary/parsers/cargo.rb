@@ -23,29 +23,59 @@ module Bibliothecary
       end
 
 
+      DEPENDENCY_TABLE_TYPES = {
+        "dependencies" => "runtime",
+        "dev-dependencies" => "development",
+        "build-dependencies" => "build",
+      }.freeze
+
       def self.parse_manifest(file_contents, options: {})
         manifest = Tomlrb.parse(file_contents)
+        source = options.fetch(:filename, nil)
 
-        parsed_dependencies = []
+        parsed_dependencies = DEPENDENCY_TABLE_TYPES.flat_map do |table, type|
+          parse_dependency_table(manifest[table], type, source)
+        end
 
-        manifest.fetch_values("dependencies", "dev-dependencies").each_with_index do |deps, index|
-          parsed_dependencies << deps.map do |name, requirement|
-            if requirement.respond_to?(:fetch)
-              requirement = requirement["version"] or next
-            end
+        manifest.fetch("target", {}).each_value do |target|
+          next unless target.is_a?(Hash)
 
-            Dependency.new(
-              name: name,
-              requirement: requirement,
-              type: index.zero? ? "runtime" : "development",
-              source: options.fetch(:filename, nil),
-              platform: platform_name
-            )
+          DEPENDENCY_TABLE_TYPES.each do |table, type|
+            parsed_dependencies.concat(parse_dependency_table(target[table], type, source))
           end
         end
 
-        dependencies = parsed_dependencies.flatten.compact
-        ParserResult.new(dependencies: dependencies)
+        ParserResult.new(dependencies: parsed_dependencies)
+      end
+
+      def self.parse_dependency_table(deps, type, source)
+        return [] if deps.nil?
+
+        deps.map do |name, requirement|
+          dependency_name = name
+          original_name = nil
+          local = nil
+          optional = nil
+
+          if requirement.respond_to?(:fetch)
+            dependency_name = requirement["package"] || name
+            original_name = name if dependency_name != name
+            local = true if requirement.key?("path")
+            optional = requirement["optional"]
+            requirement = requirement["version"]
+          end
+
+          Dependency.new(
+            name: dependency_name,
+            requirement: requirement,
+            original_name: original_name,
+            local: local,
+            optional: optional,
+            type: type,
+            source: source,
+            platform: platform_name
+          )
+        end
       end
 
       def self.parse_lockfile(file_contents, options: {})
