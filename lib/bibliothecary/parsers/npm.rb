@@ -134,6 +134,18 @@ module Bibliothecary
         end
       end
 
+      def self.parse_npm_alias(name, requirement)
+        return [name, requirement, nil] unless requirement.include?("npm:")
+
+        aliased_requirement = requirement.delete_prefix("npm:")
+        package_name, _, version = aliased_requirement.rpartition("@")
+        if package_name.empty?
+          [aliased_requirement, "*", name]
+        else
+          [package_name, version, name]
+        end
+      end
+
       def self.parse_manifest(file_contents, options: {})
         # on ruby 3.2 we suddenly get this JSON error, so detect and return early: "package.json: unexpected token at ''"
         return ParserResult.new(dependencies: []) if file_contents.empty?
@@ -145,14 +157,7 @@ module Bibliothecary
         dependencies = manifest.fetch("dependencies", [])
           .reject { |name, _requirement| name.start_with?("//") } # Omit comment keys. They are valid in package.json: https://groups.google.com/g/nodejs/c/NmL7jdeuw0M/m/yTqI05DRQrIJ
           .map do |name, requirement|
-            # check to see if this is an aliased package name
-            # example: "alias-package-name": "npm:actual-package@^1.1.3"
-            if requirement.include?("npm:")
-              # the name of the real dependency is contained in the requirement with the version
-              requirement.gsub!("npm:", "")
-              original_name = name
-              name, _, requirement = requirement.rpartition("@")
-            end
+            name, requirement, original_name = parse_npm_alias(name, requirement)
 
             Dependency.new(
               name: name,
@@ -169,9 +174,13 @@ module Bibliothecary
         dependencies += manifest.fetch("devDependencies", [])
           .reject { |name, _requirement| name.start_with?("//") } # Omit comment keys. They are valid in package.json: https://groups.google.com/g/nodejs/c/NmL7jdeuw0M/m/yTqI05DRQrIJ
           .map do |name, requirement|
+            name, requirement, original_name = parse_npm_alias(name, requirement)
+
             Dependency.new(
               name: name,
+              original_name: original_name,
               requirement: requirement,
+              original_requirement: original_name.nil? ? nil : requirement,
               type: "development",
               local: requirement.start_with?("file:"),
               source: options.fetch(:filename, nil),
