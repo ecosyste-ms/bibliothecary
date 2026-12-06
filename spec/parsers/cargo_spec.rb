@@ -68,7 +68,7 @@ describe Bibliothecary::Parsers::Cargo do
       version = "0.1.0"
 
       [dependencies]
-      regex = { git = "https://github.com/rust-lang/regex.git" }
+      regex = { git = "https://github.com/rust-lang/regex.git", optional = true }
       shared = { workspace = true }
       renamed = { package = "actual-package", git = "https://example.com/actual-package.git" }
     TOML
@@ -80,6 +80,7 @@ describe Bibliothecary::Parsers::Cargo do
       ["shared", "*", nil],
       ["actual-package", "*", "renamed"],
     ])
+    expect(dependencies.find { |dependency| dependency.name == "regex" }.optional).to eq(true)
   end
 
   it "parses build and target-specific dependency tables" do
