@@ -66,8 +66,14 @@ module Bibliothecary
       # e.g. "[info]  "
       SBT_IGNORE_REGEXP = /^\[info\]\s*$/
 
+      # e.g. "org.typelevel" %% "cats-core" % "2.9.0" % Test, or addSbtPlugin("org.scalameta" % "sbt-scalafmt" % scalafmtVersion)
+      SBT_MODULE_ID_REGEXP = /(addSbtPlugin\s*\(\s*)?"([^"\s]+)"\s*%{1,3}\s*"([^"\s]+)"\s*%\s*("[^"]*"|[A-Za-z_][\w.]*)(?:\s*%\s*("[^"]*"|[A-Za-z_]\w*))?/
+
+      # e.g. val catsVersion = "2.9.0"
+      SBT_STRING_VAL_REGEXP = /\b(?:lazy\s+)?val\s+(\w+)\s*(?::\s*String\s*)?=\s*"([^"]*)"[ \t]*(?=$|;|\}|\/\/)/
+
       def self.file_patterns
-        ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml"]
+        ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml", "*.sbt", "project/Dependencies.scala"]
       end
 
       # Copied from the "strings-ansi" gem, because it seems abandoned: https://github.com/piotrmurach/strings-ansi/pull/2
@@ -107,6 +113,14 @@ module Bibliothecary
           match_filename("build.gradle.kts", case_insensitive: true) => {
             kind: "manifest",
             parser: :parse_gradle_kts,
+          },
+          match_extension(".sbt") => {
+            kind: "manifest",
+            parser: :parse_sbt,
+          },
+          match_filename("project/Dependencies.scala") => {
+            kind: "manifest",
+            parser: :parse_sbt,
           },
           ->(path) { ivy_report_path?(path) } => {
             content_matcher: :ivy_report?,
@@ -702,6 +716,42 @@ module Bibliothecary
           # examples are ${project.groupId} or ${project.version}
           xml.locate("parent/#{non_prop_name}").first.nodes.first
         end
+      end
+
+      def self.parse_sbt(file_contents, options: {})
+        contents = file_contents
+          .gsub(%r{/\*.*?\*/}m, "") # Block comments
+          .gsub(%r{^\s*//.*$}, "") # Line comments
+
+        string_vals = contents.scan(SBT_STRING_VAL_REGEXP).group_by(&:first).transform_values { |defs| defs.map(&:last).uniq }
+
+        dependencies = contents.scan(SBT_MODULE_ID_REGEXP).map do |(plugin, group, artifact_id, version, configuration)|
+          type = if plugin
+                   "plugin"
+                 elsif configuration
+                   configuration.delete('"').downcase
+                 else
+                   "compile"
+                 end
+
+          Dependency.new(
+            name: [group, artifact_id].join(":"),
+            requirement: sbt_version(version, string_vals),
+            type: type,
+            source: options.fetch(:filename, nil),
+            platform: platform_name
+          )
+        end
+        ParserResult.new(dependencies: dependencies)
+      end
+
+      # Resolves versions declared as string vals in the same file, e.g. "% catsVersion" or "% Versions.cats".
+      def self.sbt_version(version, string_vals)
+        return version.delete('"') if version.start_with?('"')
+        return "*" if version == "_" # e.g. ("org.scala-lang" % "scala-reflect" % _)
+
+        values = string_vals[version.split(".").last]
+        values&.one? ? values.first : version
       end
 
       def self.parse_sbt_update_full(file_contents, options: {})

@@ -583,6 +583,67 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     expect(deps[:dependencies]).to eq([])
   end
 
+  it "parses dependencies from build.sbt" do
+    expect(described_class.analyse_contents("build.sbt", load_fixture("sbt/build.sbt"))).to eq({
+      platform: "maven",
+      path: "build.sbt",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core", requirement: "2.9.0", type: "compile", source: "build.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.slf4j:slf4j-api", requirement: "1.7.36", type: "compile", source: "build.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "io.circe:circe-core", requirement: "0.14.6", type: "compile", source: "build.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scala-js:scalajs-dom", requirement: "2.8.0", type: "compile", source: "build.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scalameta:munit", requirement: "0.7.29", type: "test", source: "build.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "javax.servlet:javax.servlet-api", requirement: "4.0.1", type: "provided", source: "build.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.http4s:http4s-core", requirement: "Versions.http4s", type: "compile", source: "build.sbt"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses sbt plugins from project/plugins.sbt" do
+    expect(described_class.analyse_contents("project/plugins.sbt", load_fixture("sbt/project/plugins.sbt"))).to eq({
+      platform: "maven",
+      path: "project/plugins.sbt",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scalameta:sbt-scalafmt", requirement: "2.5.2", type: "plugin", source: "project/plugins.sbt"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.github.sbt:sbt-native-packager", requirement: "1.9.16", type: "plugin", source: "project/plugins.sbt"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses dependencies from project/Dependencies.scala" do
+    expect(described_class.analyse_contents("project/Dependencies.scala", load_fixture("sbt/project/Dependencies.scala"))).to eq({
+      platform: "maven",
+      path: "project/Dependencies.scala",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.http4s:http4s-dsl", requirement: "0.23.25", type: "compile", source: "project/Dependencies.scala"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "ch.qos.logback:logback-classic", requirement: "1.4.14", type: "runtime", source: "project/Dependencies.scala"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses sbt dependencies whose version is a placeholder" do
+    expect(described_class.parse_sbt('val scalaReflect = versioned("org.scala-lang" % "scala-reflect" % _)').dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.scala-lang:scala-reflect", requirement: "*", type: "compile"),
+    ])
+  end
+
+  it "matches sbt build files" do
+    expect(described_class.match?("build.sbt")).to be(true)
+    expect(described_class.match?("project/plugins.sbt")).to be(true)
+    expect(described_class.match?("modules/core/build.sbt")).to be(true)
+    expect(described_class.match?("project/Dependencies.scala")).to be(true)
+    expect(described_class.match?("src/main/scala/Dependencies.scala")).to be(false)
+  end
+
   it "parses dependencies from sbt-update-full.txt" do
     analysis = described_class.analyse_contents("sbt-update-full.txt", load_fixture("sbt-update-full.txt"))
     expect(analysis[:platform]).to eq("maven")
