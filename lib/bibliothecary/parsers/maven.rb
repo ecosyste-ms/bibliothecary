@@ -67,10 +67,26 @@ module Bibliothecary
       SBT_IGNORE_REGEXP = /^\[info\]\s*$/
 
       # e.g. "org.typelevel" %% "cats-core" % "2.9.0" % Test, or addSbtPlugin("org.scalameta" % "sbt-scalafmt" % scalafmtVersion)
-      SBT_MODULE_ID_REGEXP = /(addSbtPlugin\s*\(\s*)?"([^"\s]+)"\s*%{1,3}\s*"([^"\s]+)"\s*%\s*("[^"]*"|[A-Za-z_][\w.]*)(?:\s*%\s*("[^"]*"|[A-Za-z_]\w*))?/
+      SBT_MODULE_ID_REGEXP = %r{
+        (addSbtPlugin\s*\(\s*)?
+        "([^"\s]+)"\s*%{1,3}\s*"([^"\s]+)"\s*%\s*
+        (?:
+          (?:s|f|raw)?"([^"]*)"
+          |
+          ([A-Za-z_][\w.]*)(?![\w.(]|\s*")
+        )
+        (?:
+          \s*%\s*
+          (?:
+            "([^"]*)"
+            |
+            ([A-Za-z_]\w*)
+          )
+        )?
+      }x
 
       # e.g. val catsVersion = "2.9.0"
-      SBT_STRING_VAL_REGEXP = /\b(?:lazy\s+)?val\s+(\w+)\s*(?::\s*String\s*)?=\s*"([^"]*)"[ \t]*(?=$|;|\}|\/\/)/
+      SBT_STRING_VAL_REGEXP = /\b(?:lazy\s+)?val\s+(\w+)\s*(?::\s*String\s*)?=\s*"([^"]*)"[ \t\r]*(?=$|;|\}|\/\/)/
 
       def self.file_patterns
         ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml", "*.sbt", "project/Dependencies.scala"]
@@ -719,24 +735,24 @@ module Bibliothecary
       end
 
       def self.parse_sbt(file_contents, options: {})
-        contents = file_contents
-          .gsub(%r{/\*.*?\*/}m, "") # Block comments
-          .gsub(%r{^\s*//.*$}, "") # Line comments
+        contents = file_contents.gsub(%r{("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*}m) { $1 }
 
         string_vals = contents.scan(SBT_STRING_VAL_REGEXP).group_by(&:first).transform_values { |defs| defs.map(&:last).uniq }
 
-        dependencies = contents.scan(SBT_MODULE_ID_REGEXP).map do |(plugin, group, artifact_id, version, configuration)|
+        dependencies = contents.scan(SBT_MODULE_ID_REGEXP).map do |(plugin, group, artifact_id, quoted_version, identifier_version, quoted_configuration, identifier_configuration)|
+          version = quoted_version || identifier_version
+          configuration = quoted_configuration || identifier_configuration
           type = if plugin
                    "plugin"
                  elsif configuration
-                   configuration.delete('"').downcase
+                   configuration.split(/,|;|->/).first.strip.downcase
                  else
                    "compile"
                  end
 
           Dependency.new(
             name: [group, artifact_id].join(":"),
-            requirement: sbt_version(version, string_vals),
+            requirement: sbt_version(version, string_vals, quoted: !quoted_version.nil?),
             type: type,
             source: options.fetch(:filename, nil),
             platform: platform_name
@@ -746,8 +762,8 @@ module Bibliothecary
       end
 
       # Resolves versions declared as string vals in the same file, e.g. "% catsVersion" or "% Versions.cats".
-      def self.sbt_version(version, string_vals)
-        return version.delete('"') if version.start_with?('"')
+      def self.sbt_version(version, string_vals, quoted: false)
+        return version if quoted
         return "*" if version == "_" # e.g. ("org.scala-lang" % "scala-reflect" % _)
 
         values = string_vals[version.split(".").last]

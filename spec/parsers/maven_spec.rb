@@ -636,6 +636,65 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     ])
   end
 
+  it "keeps the raw contents of interpolated sbt versions" do
+    expect(described_class.parse_sbt('"org.a" % "b" % s"$base.1"').dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.a:b", requirement: "$base.1", type: "compile"),
+    ])
+  end
+
+  it "does not truncate sbt version method calls" do
+    expect(described_class.parse_sbt('"org.a" % "b" % versions("b")').dependencies).to eq([])
+  end
+
+  it "does not truncate an sbt version identifier followed by a string" do
+    expect(described_class.parse_sbt('"org.a" % "b" % versions"1.0"').dependencies).to eq([])
+  end
+
+  it "resolves sbt string vals with CRLF line endings" do
+    expect(described_class.parse_sbt("val v = \"1.2.3\"\r\n\"org.a\" % \"b\" % v\r\n").dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.a:b", requirement: "1.2.3", type: "compile"),
+    ])
+  end
+
+  it "does not treat comment delimiters inside sbt strings as comments" do
+    source = <<~SCALA
+      val pat = "META-INF/*"
+      libraryDependencies += "org.a" % "lost" % "1"
+      /* note */
+      libraryDependencies += "org.b" % "kept" % "2"
+    SCALA
+
+    expect(described_class.parse_sbt(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.a:lost", requirement: "1", type: "compile"),
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.b:kept", requirement: "2", type: "compile"),
+    ])
+  end
+
+  it "removes trailing sbt comments before scanning dependencies" do
+    source = '"org.good" % "active" % "1" // "org.old" % "disabled" % "2"'
+
+    expect(described_class.parse_sbt(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.good:active", requirement: "1", type: "compile"),
+    ])
+  end
+
+  it "uses the first configuration from sbt configuration lists and mappings" do
+    expect(described_class.parse_sbt('"org.a" % "b" % "1" % "it,test"').dependencies.first.type).to eq("it")
+    expect(described_class.parse_sbt('"org.a" % "b" % "1" % "test->test;compile->compile"').dependencies.first.type).to eq("test")
+  end
+
+  it "leaves sbt versions unresolved when a val has distinct values" do
+    source = <<~SCALA
+      val v = "1"
+      val v = "2"
+      "org.a" % "b" % v
+    SCALA
+
+    expect(described_class.parse_sbt(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.a:b", requirement: "v", type: "compile"),
+    ])
+  end
+
   it "matches sbt build files" do
     expect(described_class.match?("build.sbt")).to be(true)
     expect(described_class.match?("project/plugins.sbt")).to be(true)
