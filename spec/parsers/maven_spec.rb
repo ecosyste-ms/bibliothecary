@@ -402,6 +402,52 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     ])
   end
 
+  it "uses typed literal Mill Scala versions" do
+    source = <<~SCALA
+      def scalaVersion: String = "2.13.12"
+      def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core_2.13", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "counts indirect typed Mill Scala versions in the ambiguity check" do
+    source = <<~SCALA
+      object one extends ScalaModule {
+        def scalaVersion = "2.13.12"
+      }
+      object two extends ScalaModule {
+        def scalaVersion: T[String] = T { "3.3.1" }
+        def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+      }
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "collects semicolon-separated Mill Scala versions independently" do
+    source = 'def scalaVersion = "2.13.12"; def scalaVersion = "3.3.1"; def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")'
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "does not treat Scala version concatenation as a literal" do
+    source = <<~SCALA
+      def scalaVersion = "2.13." + "12"
+      def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
   it "matches Mill build files" do
     expect(described_class.match?("build.mill")).to be(true)
     expect(described_class.match?("sub/build.sc")).to be(true)

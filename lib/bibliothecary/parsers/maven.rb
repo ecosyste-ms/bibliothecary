@@ -689,8 +689,8 @@ module Bibliothecary
         values = []
         variable = false
 
-        file_contents.scan(/def\s+#{setting}\s*=\s*([^\n]+)/) do |(expression)|
-          literal = expression.match(/\A"([^"]+)"/)
+        file_contents.scan(/def\s+#{setting}\s*(?::\s*[^=;\n]+)?=\s*([^;\n]+)/) do |(expression)|
+          literal = expression.match(/\A"((?:\\.|[^"\\])*)"\s*\z/)
           if literal
             values << literal[1]
           else
