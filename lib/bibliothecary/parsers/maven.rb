@@ -67,7 +67,7 @@ module Bibliothecary
       SBT_IGNORE_REGEXP = /^\[info\]\s*$/
 
       # e.g. ivy"org.typelevel::cats-core:2.9.0", mvn"org.scala-js::scalajs-dom::2.8.0" or mvn"org.lwjgl:lwjgl:3.3.3;classifier=natives-linux"
-      MILL_DEP_REGEXP = /\b(?:ivy|mvn)"([^"]+)"/
+      MILL_DEP_REGEXP = /\b(?:ivy|mvn)(?:"""(.*?)"""|"([^"]+)")/m
 
       def self.file_patterns
         ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml", "build.mill", "build.sc"]
@@ -633,10 +633,12 @@ module Bibliothecary
       end
 
       def self.parse_mill(file_contents, options: {})
-        scala_version = mill_literal_setting(file_contents, "scalaVersion")
-        scala_js_version = mill_literal_setting(file_contents, "scalaJSVersion")
+        contents = strip_scala_comments(file_contents)
+        scala_version = mill_literal_setting(contents, "scalaVersion")
+        scala_js_version = mill_literal_setting(contents, "scalaJSVersion")
 
-        dependencies = file_contents.scan(MILL_DEP_REGEXP).filter_map do |(coordinate)|
+        dependencies = contents.scan(MILL_DEP_REGEXP).filter_map do |(triple_coordinate, single_coordinate)|
+          coordinate = triple_coordinate || single_coordinate
           name, version = parse_mill_coordinate(coordinate, scala_version, scala_js_version)
           next unless name
 
@@ -649,6 +651,10 @@ module Bibliothecary
           )
         end
         ParserResult.new(dependencies: dependencies)
+      end
+
+      def self.strip_scala_comments(file_contents)
+        file_contents.gsub(%r{(""".*?""")|("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*}m) { $1 || $2 }
       end
 
       def self.parse_mill_coordinate(coordinate, scala_version, scala_js_version)

@@ -342,6 +342,28 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     ])
   end
 
+  it "parses Mill dependencies from triple-quoted strings" do
+    single = described_class.parse_mill('def mvnDeps = Seq(mvn"com.google.guava:guava:33.0.0-jre")').dependencies
+    triple = described_class.parse_mill('def mvnDeps = Seq(mvn"""com.google.guava:guava:33.0.0-jre""")').dependencies
+
+    expect(triple).to eq(single)
+    expect(triple).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.google.guava:guava", requirement: "33.0.0-jre", type: "runtime"),
+    ])
+  end
+
+  it "ignores Mill dependencies in Scala comments" do
+    source = <<~SCALA
+      // mvn"org.old:line-commented:1"
+      /* ivy"org.old:block-commented:1" */
+      def mvnDeps = Seq(mvn"org.good:active:1")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.good:active", requirement: "1", type: "runtime"),
+    ])
+  end
+
   it "uses the Scala 3 binary suffix for Mill dependencies" do
     source = <<~SCALA
       def scalaVersion = "3.3.1"
