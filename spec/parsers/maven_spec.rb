@@ -670,6 +670,20 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     ])
   end
 
+  it "does not treat comment delimiters inside triple-quoted sbt strings as comments" do
+    source = <<~SCALA
+      val pat = """META-INF/"/*"""
+      libraryDependencies += "org.a" % "lost" % "1"
+      /* note */
+      libraryDependencies += "org.b" % "kept" % "2"
+    SCALA
+
+    expect(described_class.parse_sbt(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.a:lost", requirement: "1", type: "compile"),
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.b:kept", requirement: "2", type: "compile"),
+    ])
+  end
+
   it "removes trailing sbt comments before scanning dependencies" do
     source = '"org.good" % "active" % "1" // "org.old" % "disabled" % "2"'
 

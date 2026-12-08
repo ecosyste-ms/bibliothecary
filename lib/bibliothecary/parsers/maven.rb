@@ -735,7 +735,7 @@ module Bibliothecary
       end
 
       def self.parse_sbt(file_contents, options: {})
-        contents = file_contents.gsub(%r{("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*}m) { $1 }
+        contents = file_contents.gsub(%r{(""".*?"""|"(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*}m) { $1 }
 
         string_vals = contents.scan(SBT_STRING_VAL_REGEXP).group_by(&:first).transform_values { |defs| defs.map(&:last).uniq }
 
