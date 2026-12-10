@@ -203,6 +203,8 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - maven-dependency-tree.dot
   - gradle.lockfile
   - verification-metadata.xml
+  - \*.sbt
+  - project/Dependencies.scala
 - Meteor
   - versions.json
 - MLflow
