@@ -636,10 +636,12 @@ module Bibliothecary
         contents = strip_scala_comments(file_contents)
         scala_version = mill_literal_setting(contents, "scalaVersion")
         scala_js_version = mill_literal_setting(contents, "scalaJSVersion")
+        defines_scala_js = contents.match?(/def\s+scalaJSVersion\b/)
+        defines_scala_native = contents.match?(/def\s+scalaNativeVersion\b/)
 
         dependencies = contents.scan(MILL_DEP_REGEXP).filter_map do |(triple_coordinate, single_coordinate)|
           coordinate = triple_coordinate || single_coordinate
-          name, version = parse_mill_coordinate(coordinate, scala_version, scala_js_version)
+          name, version = parse_mill_coordinate(coordinate, scala_version, scala_js_version, defines_scala_js, defines_scala_native)
           next unless name
 
           Dependency.new(
@@ -657,9 +659,23 @@ module Bibliothecary
         file_contents.gsub(%r{(""".*?""")|("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*}m) { $1 || $2 }
       end
 
-      def self.parse_mill_coordinate(coordinate, scala_version, scala_js_version)
+      def self.parse_mill_coordinate(coordinate, scala_version, scala_js_version, defines_scala_js = false, defines_scala_native = false)
         coordinate = coordinate.split(";", 2).first
         return if coordinate.match?(/\s/)
+
+        if (match = coordinate.match(/\A([^:]+):::(?!:)([^:]+)::([^:]+)\z/))
+          # full cross version with platform suffix: org.foo:::bar::1.0
+          group, artifact, version = match.captures
+          scala_js_binary = scala_js_version && mill_scala_js_binary_version(scala_js_version)
+          if scala_version && scala_js_binary && !defines_scala_native
+            name = [group, "#{artifact}_#{scala_js_binary}_#{scala_version}"].join(":")
+          else
+            name = [group, artifact].join(":::")
+          end
+          return if name.include?("$")
+
+          return [name, version]
+        end
 
         if (match = coordinate.match(/\A([^:]+):::(?!:)([^:]+)(?::([^:]+))?\z/))
           group, artifact, version = match.captures
@@ -668,20 +684,36 @@ module Bibliothecary
           group, artifact, version = match.captures
           scala_binary = scala_version && mill_scala_binary_version(scala_version)
           scala_js_binary = scala_js_version && mill_scala_js_binary_version(scala_js_version)
-          suffix = scala_binary && scala_js_binary && "_#{scala_js_binary}_#{scala_binary}"
+          suffix =
+            if defines_scala_native
+              # Scala Native uses its own platform suffixes, which are not
+              # modelled here, so the coordinate stays as written
+              nil
+            elsif defines_scala_js
+              scala_binary && scala_js_binary && "_#{scala_js_binary}_#{scala_binary}"
+            else
+              # a plain ScalaModule appends only the binary Scala suffix,
+              # even for a platformed coordinate
+              scala_binary && "_#{scala_binary}"
+            end
         elsif (match = coordinate.match(/\A([^:]+)::([^:]+)(?::([^:]+))?\z/))
           group, artifact, version = match.captures
           scala_binary = scala_version && mill_scala_binary_version(scala_version)
           suffix = scala_binary && "_#{scala_binary}"
         elsif (match = coordinate.match(/\A([^:]+):([^:]+)(?::([^:]+))?\z/))
           group, artifact, version = match.captures
-          return [[group, artifact].join(":"), version]
+          name = [group, artifact].join(":")
+          return if name.include?("$")
+
+          return [name, version]
         end
 
         return unless group
 
         artifact = "#{artifact}#{suffix}" if suffix
         name = suffix ? [group, artifact].join(":") : [group, artifact].join("::")
+        return if name.include?("$")
+
         [name, version]
       end
 

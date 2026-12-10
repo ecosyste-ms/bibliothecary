@@ -448,6 +448,73 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     ])
   end
 
+  it "resolves Mill full cross dependencies with platform suffixes" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def scalaJSVersion = "1.16.0"
+      def mvnDeps = Seq(mvn"org.foo:::bar::1.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.foo:bar_sjs1_2.13.12", requirement: "1.0", type: "runtime"),
+    ])
+  end
+
+  it "leaves Mill full cross platform dependencies unresolved when a version is indirect" do
+    source = <<~SCALA
+      def scalaVersion = Versions.scala
+      def scalaJSVersion = "1.16.0"
+      def mvnDeps = Seq(mvn"org.foo:::bar::1.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.foo:::bar", requirement: "1.0", type: "runtime"),
+    ])
+  end
+
+  it "uses only the binary Scala suffix for platformed Mill dependencies in plain ScalaModule files" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def mvnDeps = Seq(mvn"com.lihaoyi::upickle::3.1.3")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi:upickle_2.13", requirement: "3.1.3", type: "runtime"),
+    ])
+  end
+
+  it "leaves Mill platform dependencies unresolved in Scala Native files" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def scalaNativeVersion = "0.5.1"
+      def mvnDeps = Seq(mvn"com.lihaoyi::upickle::3.1.3")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi::upickle", requirement: "3.1.3", type: "runtime"),
+    ])
+  end
+
+  it "keeps a dollar reference in a Mill dependency version as the requirement" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def mvnDeps = Seq(mvn"org.scala-lang:scala-reflect:${scalaVersion()}")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.scala-lang:scala-reflect", requirement: "${scalaVersion()}", type: "runtime"),
+    ])
+  end
+
+  it "returns no Mill dependency for a dollar reference in the group or artifact" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def mvnDeps = Seq(mvn"${scalaOrganization()}:scala-reflect:${scalaVersion()}", mvn"org.example:${artifact()}:1.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([])
+  end
+
   it "matches Mill build files" do
     expect(described_class.match?("build.mill")).to be(true)
     expect(described_class.match?("sub/build.sc")).to be(true)
