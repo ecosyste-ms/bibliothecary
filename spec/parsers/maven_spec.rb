@@ -656,6 +656,12 @@ RSpec.describe Bibliothecary::Parsers::Maven do
     ])
   end
 
+  it "keeps the identifier when an sbt string val name has more than one distinct value" do
+    expect(described_class.parse_sbt("val v = \"1.2.3\"\nval v = \"2.0.0\"\n\"org.a\" % \"b\" % v\n").dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.a:b", requirement: "v", type: "compile"),
+    ])
+  end
+
   it "does not treat comment delimiters inside sbt strings as comments" do
     source = <<~SCALA
       val pat = "META-INF/*"
