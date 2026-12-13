@@ -85,15 +85,14 @@ module Bibliothecary
       index = {}
 
       package_managers.each do |pm|
-        pm.mapping.each_key do |matcher|
-          next unless matcher.is_a?(Proc)
+        pm.file_patterns.each do |pattern|
+          # Extension globs are handled separately. Keep the unqualified name
+          # for patterns like requirements*.txt and docker-compose*.yml.
+          next if File.basename(pattern).start_with?("*.")
 
-          # Extract filenames from the matcher by testing common patterns
-          extract_filenames_from_matcher(matcher).each do |filename|
-            key = filename.downcase
-            index[key] ||= []
-            index[key] << pm
-          end
+          key = pattern.delete("*").downcase
+          index[key] ||= []
+          index[key] << pm
         end
       end
 
@@ -123,16 +122,15 @@ module Bibliothecary
       index.freeze
     end
 
-    # Try to extract filename patterns from a matcher proc
-    def extract_filenames_from_matcher(matcher)
-      filenames = []
+    # Keep directory-specific patterns such as nix/sources.json from
+    # matching every file called sources.json.
+    def manifest_path?(file_path, filename_lower)
+      @manifest_paths ||= filename_index.keys.select { |name| name.include?("/") }
+        .map { |name| "/#{name}" }
+        .group_by { |name| File.basename(name) }
 
-      # Test common manifest filenames to see which ones match
-      common_filenames.each do |filename|
-        filenames << filename if matcher.call(filename)
-      end
-
-      filenames
+      paths = @manifest_paths[filename_lower]
+      paths && "/#{file_path.downcase}".end_with?(*paths)
     end
 
     # Try to extract extension patterns from a matcher proc
@@ -146,47 +144,6 @@ module Bibliothecary
       end
 
       extensions
-    end
-
-    def common_filenames
-      @common_filenames ||= %w[
-        package.json package-lock.json yarn.lock pnpm-lock.yaml npm-shrinkwrap.json npm-ls.json bun.lock
-        Gemfile Gemfile.lock gems.rb gems.locked
-        Cargo.toml Cargo.lock
-        go.mod go.sum Gopkg.toml Gopkg.lock glide.yaml glide.lock Godeps
-        requirements.txt Pipfile Pipfile.lock pyproject.toml poetry.lock setup.py
-        pom.xml build.gradle build.gradle.kts ivy.xml
-        composer.json composer.lock
-        Podfile Podfile.lock
-        pubspec.yaml pubspec.lock
-        Package.swift Package.resolved
-        Cartfile Cartfile.resolved Cartfile.private
-        mix.exs mix.lock
-        project.clj
-        shard.yml shard.lock
-        environment.yml environment.yaml
-        bower.json
-        elm-package.json elm.json
-        vcpkg.json
-        dub.json dub.sdl
-        haxelib.json
-        action.yml action.yaml
-        Brewfile Brewfile.lock.json
-        REQUIRE Project.toml Manifest.toml
-        paket.lock packages.config Project.json Project.lock.json packages.lock.json project.assets.json
-        DESCRIPTION
-        META.json META.yml cpanfile
-        cabal.config
-        docker-compose.yml docker-compose.yaml Dockerfile
-        conanfile.py conanfile.txt conan.lock
-        _generated-vcpkg-list.json
-        MLmodel
-        Modelfile
-        dvc.yaml
-        cog.yaml
-        bentofile.yaml
-        uv.lock pylock.toml
-      ].freeze
     end
 
     def common_extensions
@@ -294,7 +251,7 @@ module Bibliothecary
         filename_lower = File.basename(file_path).downcase
 
         # Check if this filename is in our index (known manifest)
-        if filename_index.key?(filename_lower)
+        if filename_index.key?(filename_lower) || manifest_path?(file_path, filename_lower)
           manifests << file_path
           next
         end
