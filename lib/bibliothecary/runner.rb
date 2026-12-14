@@ -76,6 +76,10 @@ module Bibliothecary
       @filename_index ||= build_filename_index
     end
 
+    def path_index
+      @path_index ||= build_path_index
+    end
+
     # Build an index mapping lowercase extensions to candidate parsers
     def extension_index
       @extension_index ||= build_extension_index
@@ -88,7 +92,7 @@ module Bibliothecary
         pm.file_patterns.each do |pattern|
           # Extension globs are handled separately. Keep the unqualified name
           # for patterns like requirements*.txt and docker-compose*.yml.
-          next if File.basename(pattern).start_with?("*.")
+          next if pattern.include?("/") || pattern.start_with?("*.")
 
           key = pattern.delete("*").downcase
           index[key] ||= []
@@ -99,6 +103,16 @@ module Bibliothecary
       # Deduplicate and freeze
       index.transform_values! { |v| v.uniq.freeze }
       index.freeze
+    end
+
+    def build_path_index
+      package_managers.flat_map(&:file_patterns)
+        .select { |pattern| pattern.include?("/") && !pattern.include?("*") }
+        .map { |path| "/#{path.downcase}" }
+        .uniq
+        .group_by { |path| File.basename(path) }
+        .transform_values(&:freeze)
+        .freeze
     end
 
     def build_extension_index
@@ -125,11 +139,7 @@ module Bibliothecary
     # Keep directory-specific patterns such as nix/sources.json from
     # matching every file called sources.json.
     def manifest_path?(file_path, filename_lower)
-      @manifest_paths ||= filename_index.keys.select { |name| name.include?("/") }
-        .map { |name| "/#{name}" }
-        .group_by { |name| File.basename(name) }
-
-      paths = @manifest_paths[filename_lower]
+      paths = path_index[filename_lower]
       paths && "/#{file_path.downcase}".end_with?(*paths)
     end
 
