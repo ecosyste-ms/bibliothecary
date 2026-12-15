@@ -63,6 +63,16 @@ describe Bibliothecary do
       ])
   end
 
+  it "identifies literal parser filenames and respects directory-specific patterns" do
+    manifests = described_class.supported_files.values.flatten.uniq
+      .reject { |pattern| pattern.include?("*") }
+      .map { |path| "project/#{path}" }
+
+    manifests.concat(%w[requirements.txt docker-compose.yml cabal.config])
+    files = manifests + ["project/other/sources.json", "vendor/manifest"]
+    expect(described_class.identify_manifests(files)).to match_array(manifests)
+  end
+
   it "identifys manifests from a list of file paths except ignored ones" do
     expect(described_class.identify_manifests(["package.json", "bower_components/package.json", "README.md", "index.js"])).to eq([
       "package.json",
@@ -80,6 +90,12 @@ describe Bibliothecary do
                                                                                            kind: "manifest",
                                                                                            success: true,
                                                                                          }])
+  end
+
+  it "analyses a Hex manifest.toml through the matching parser" do
+    analyses = described_class.analyse_file("manifest.toml", load_fixture("manifest.toml"))
+
+    expect(analyses).to contain_exactly(a_hash_including(platform: "hex"))
   end
 
   it "analyses contents of a python file with [extras] format" do
