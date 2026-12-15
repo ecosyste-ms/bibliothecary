@@ -92,6 +92,12 @@ describe Bibliothecary do
                                                                                          }])
   end
 
+  it "analyses a Hex manifest.toml through the matching parser" do
+    analyses = described_class.analyse_file("manifest.toml", load_fixture("manifest.toml"))
+
+    expect(analyses).to contain_exactly(a_hash_including(platform: "hex"))
+  end
+
   it "analyses contents of a python file with [extras] format" do
     expect(described_class.analyse_file("requirements-extras.in", load_fixture("pip-compile/requirements-extras.in"))).to eq([{
                                                                                                                                dependencies: [
