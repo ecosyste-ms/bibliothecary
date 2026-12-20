@@ -31,7 +31,7 @@ describe Bibliothecary::Parsers::Alpm do
   it "ignores comments inside dependency arrays" do
     pkgbuild = <<~PKGBUILD
       pkgname=demo
-      depends=(
+      depends=(#runtime
         # needed for TLS (see FS#1234)
         'openssl>=3.0' # TLS library
         zlib # "quoted" note

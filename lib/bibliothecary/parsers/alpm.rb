@@ -78,7 +78,7 @@ module Bibliothecary
       # A # starts a comment only at the start of a word and outside quotes.
       def self.strip_comments(contents)
         contents.each_line.map do |line|
-          line.sub(/\A((?:'[^']*'|"[^"]*"|[^'"#]|(?<=\S)#)*+)#.*/, '\1')
+          line.sub(/\A((?:'[^']*'|"[^"]*"|[^'"#]|(?<=[^\s(])#)*+)#.*/, '\1')
         end.join
       end
 
