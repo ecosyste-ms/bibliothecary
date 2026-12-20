@@ -28,6 +28,31 @@ describe Bibliothecary::Parsers::Alpm do
     })
   end
 
+  it "ignores comments inside dependency arrays" do
+    pkgbuild = <<~PKGBUILD
+      pkgname=demo
+      depends=(#runtime
+        # needed for TLS (see FS#1234)
+        'openssl>=3.0' # TLS library
+        zlib # "quoted" note
+      )
+      makedepends=('libcmis' # 'libfbclient'
+        'libtommath')
+      checkdepends=('foo#bar' "baz # qux")
+    PKGBUILD
+
+    result = described_class.analyse_contents("PKGBUILD", pkgbuild)
+
+    expect(result[:dependencies].map { |d| [d.name, d.requirement, d.type] }).to eq([
+      ["openssl", ">=3.0", "runtime"],
+      ["zlib", "*", "runtime"],
+      ["libcmis", "*", "build"],
+      ["libtommath", "*", "build"],
+      ["foo#bar", "*", "test"],
+      ["baz # qux", "*", "test"],
+    ])
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("PKGBUILD")).to be_truthy
     expect(described_class.match?("subdir/PKGBUILD")).to be_truthy

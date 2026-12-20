@@ -66,13 +66,20 @@ module Bibliothecary
         # PKGBUILD uses bash array syntax: depends=('pkg1' 'pkg2') or depends=(pkg1 pkg2)
         # Can also span multiple lines
         pattern = /^#{var_name}=\(([^)]*)\)/m
-        match = contents.match(pattern)
+        match = strip_comments(contents).match(pattern)
         return [] unless match
 
         # Extract items, handling both quoted and unquoted formats
         # 'pkg1' 'pkg2' or "pkg1" "pkg2" or pkg1 pkg2
         items = match[1].scan(/['"]([^'"]+)['"]|(\S+)/).flatten.compact
         items.reject { |d| d.empty? || d.start_with?("$") }
+      end
+
+      # A # starts a comment only at the start of a word and outside quotes.
+      def self.strip_comments(contents)
+        contents.each_line.map do |line|
+          line.sub(/\A((?:'[^']*'|"[^"]*"|[^'"#]|(?<=[^\s(])#)*+)#.*/, '\1')
+        end.join
       end
 
       def self.parse_dependency(dep_string)
