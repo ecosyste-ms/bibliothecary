@@ -221,7 +221,7 @@ module Bibliothecary
             platform: platform_name
           )
         end
-        # we only have to enforce uniqueness by name because paket ensures that there is only the single version globally in the project
+        # a package can appear once per GROUP; the first occurrence is kept
         dependencies = packages.uniq(&:name)
         ParserResult.new(dependencies: dependencies)
       end
