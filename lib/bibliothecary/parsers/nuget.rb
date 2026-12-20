@@ -211,7 +211,7 @@ module Bibliothecary
 
       def self.parse_paket_lock(file_contents, options: {})
         lines = file_contents.split("\n")
-        package_version_re = /\s+(?<name>\S+)\s\((?<version>\d+(?:\.\d+)+)\)/
+        package_version_re = /\s+(?<name>\S+)\s\((?<version>\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.+-]+)?)\)/
         packages = lines.select { |line| package_version_re.match(line) }.map { |line| package_version_re.match(line) }.map do |match|
           Dependency.new(
             name: match[:name].strip,
@@ -221,7 +221,7 @@ module Bibliothecary
             platform: platform_name
           )
         end
-        # we only have to enforce uniqueness by name because paket ensures that there is only the single version globally in the project
+        # a package can appear once per GROUP; the first occurrence is kept
         dependencies = packages.uniq(&:name)
         ParserResult.new(dependencies: dependencies)
       end
