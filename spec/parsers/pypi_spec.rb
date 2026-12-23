@@ -60,6 +60,41 @@ describe Bibliothecary::Parsers::Pypi do
                                                                                                          })
   end
 
+  it "keeps ~= and != specifiers from requirements.txt" do
+    contents = <<~REQUIREMENTS
+      urllib3~=1.26.5
+      django>=3.2,!=3.2.4,<4.0
+      bar >= 1.0, != 1.2
+      baz~=2.0 ; python_version < "3.8"
+    REQUIREMENTS
+
+    dependencies = described_class.analyse_contents("requirements.txt", contents)[:dependencies]
+
+    expect(dependencies.map { |d| [d.name, d.requirement] }).to eq([
+      ["urllib3", "~=1.26.5"],
+      ["django", ">=3.2,!=3.2.4,<4.0"],
+      ["bar", ">=1.0,!=1.2"],
+      ["baz", "~=2.0"],
+    ])
+  end
+
+  it "keeps ~= and != specifiers from setup.py" do
+    contents = <<~SETUP
+      from setuptools import setup
+      setup(name="x", install_requires=[
+          "urllib3~=1.26.5",
+          "django>=3.2,!=3.2.4,<4.0",
+      ])
+    SETUP
+
+    dependencies = described_class.analyse_contents("setup.py", contents)[:dependencies]
+
+    expect(dependencies.map { |d| [d.name, d.requirement] }).to eq([
+      ["urllib3", "~=1.26.5"],
+      ["django", ">=3.2,!=3.2.4,<4.0"],
+    ])
+  end
+
   it "parses dependencies from requirements-dev.txt" do
     expect(described_class.analyse_contents("requirements-dev.txt", load_fixture("requirements-dev.txt"))).to eq({
                                                                                                                    platform: "pypi",
