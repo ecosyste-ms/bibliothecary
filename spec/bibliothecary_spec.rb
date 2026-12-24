@@ -505,6 +505,16 @@ describe Bibliothecary do
     expect(Bibliothecary.load_file_info_list_from_contents(files).map(&:relative_path)).to match_array(kept)
   end
 
+  it "checks directory names after resolving parent components" do
+    Bibliothecary.configure { |config| config.ignored_dir_names = ["deps"] }
+    paths = %w[app/deps/../package.json app/deps/package.json]
+    files = paths.map { |path| { file_path: path, contents: "{}" } }
+
+    expect(Bibliothecary.identify_manifests(paths)).to eq(["app/deps/../package.json"])
+    expect(Bibliothecary.load_file_info_list_from_paths(paths).map(&:relative_path)).to eq(["app/package.json"])
+    expect(Bibliothecary.load_file_info_list_from_contents(files).map(&:relative_path)).to eq(["app/package.json"])
+  end
+
   it "only ignores directories that match by full relative path" do
     files = Bibliothecary.load_file_list(".")
     expect(files.select { |item| item.start_with?("spec/fixtures/") }.length).to be > 1

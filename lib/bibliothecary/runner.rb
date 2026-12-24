@@ -289,6 +289,7 @@ module Bibliothecary
       return true if ignored_files.include?(path)
       return false if ignored_dir_names.empty?
 
+      path = Pathname.new(path).cleanpath.to_path if path.include?("..")
       File.dirname(path).split("/").any? { |dir| ignored_dir_names.include?(dir) }
     end
 
