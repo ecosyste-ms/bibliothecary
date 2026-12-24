@@ -66,8 +66,11 @@ module Bibliothecary
       # e.g. "[info]  "
       SBT_IGNORE_REGEXP = /^\[info\]\s*$/
 
+      # e.g. ivy"org.typelevel::cats-core:2.9.0", mvn"org.scala-js::scalajs-dom::2.8.0" or mvn"org.lwjgl:lwjgl:3.3.3;classifier=natives-linux"
+      MILL_DEP_REGEXP = /\b(?:ivy|mvn)(?:"""(.*?)"""|"([^"]+)")/m
+
       def self.file_patterns
-        ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml"]
+        ["ivy.xml", "pom.xml", "build.gradle", "build.gradle.kts", "gradle-dependencies-q.txt", "maven-resolved-dependencies.txt", "sbt-update-full.txt", "maven-dependency-tree.txt", "maven-dependency-tree.dot", "gradle.lockfile", "verification-metadata.xml", "build.mill", "build.sc"]
       end
 
       # Copied from the "strings-ansi" gem, because it seems abandoned: https://github.com/piotrmurach/strings-ansi/pull/2
@@ -107,6 +110,10 @@ module Bibliothecary
           match_filename("build.gradle.kts", case_insensitive: true) => {
             kind: "manifest",
             parser: :parse_gradle_kts,
+          },
+          match_filenames("build.mill", "build.sc") => {
+            kind: "manifest",
+            parser: :parse_mill,
           },
           ->(path) { ivy_report_path?(path) } => {
             content_matcher: :ivy_report?,
@@ -623,6 +630,120 @@ module Bibliothecary
             )
           end
         ParserResult.new(dependencies: dependencies)
+      end
+
+      def self.parse_mill(file_contents, options: {})
+        contents = strip_scala_comments(file_contents)
+        scala_version = mill_literal_setting(contents, "scalaVersion")
+        scala_js_version = mill_literal_setting(contents, "scalaJSVersion")
+        defines_scala_js = contents.match?(/def\s+scalaJSVersion\b/)
+        defines_scala_native = contents.match?(/def\s+scalaNativeVersion\b/)
+
+        dependencies = contents.scan(MILL_DEP_REGEXP).filter_map do |(triple_coordinate, single_coordinate)|
+          coordinate = triple_coordinate || single_coordinate
+          name, version = parse_mill_coordinate(coordinate, scala_version, scala_js_version, defines_scala_js, defines_scala_native)
+          next unless name
+
+          Dependency.new(
+            name: name,
+            requirement: version || "*",
+            type: "runtime",
+            source: options.fetch(:filename, nil),
+            platform: platform_name
+          )
+        end
+        ParserResult.new(dependencies: dependencies)
+      end
+
+      def self.strip_scala_comments(file_contents)
+        file_contents.gsub(%r{(""".*?""")|("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*}m) { $1 || $2 }
+      end
+
+      def self.parse_mill_coordinate(coordinate, scala_version, scala_js_version, defines_scala_js = false, defines_scala_native = false)
+        coordinate = coordinate.split(";", 2).first
+        return if coordinate.match?(/\s/)
+
+        if (match = coordinate.match(/\A([^:]+):::(?!:)([^:]+)::([^:]+)\z/))
+          # full cross version with platform suffix: org.foo:::bar::1.0
+          group, artifact, version = match.captures
+          scala_js_binary = scala_js_version && mill_scala_js_binary_version(scala_js_version)
+          if scala_version && scala_js_binary && !defines_scala_native
+            name = [group, "#{artifact}_#{scala_js_binary}_#{scala_version}"].join(":")
+          else
+            name = [group, artifact].join(":::")
+          end
+          return if name.include?("$")
+
+          return [name, version]
+        end
+
+        if (match = coordinate.match(/\A([^:]+):::(?!:)([^:]+)(?::([^:]+))?\z/))
+          group, artifact, version = match.captures
+          suffix = scala_version && "_#{scala_version}"
+        elsif (match = coordinate.match(/\A([^:]+)::([^:]+)::([^:]+)\z/))
+          group, artifact, version = match.captures
+          scala_binary = scala_version && mill_scala_binary_version(scala_version)
+          scala_js_binary = scala_js_version && mill_scala_js_binary_version(scala_js_version)
+          suffix =
+            if defines_scala_native
+              # Scala Native uses its own platform suffixes, which are not
+              # modelled here, so the coordinate stays as written
+              nil
+            elsif defines_scala_js
+              scala_binary && scala_js_binary && "_#{scala_js_binary}_#{scala_binary}"
+            else
+              # a plain ScalaModule appends only the binary Scala suffix,
+              # even for a platformed coordinate
+              scala_binary && "_#{scala_binary}"
+            end
+        elsif (match = coordinate.match(/\A([^:]+)::([^:]+)(?::([^:]+))?\z/))
+          group, artifact, version = match.captures
+          scala_binary = scala_version && mill_scala_binary_version(scala_version)
+          suffix = scala_binary && "_#{scala_binary}"
+        elsif (match = coordinate.match(/\A([^:]+):([^:]+)(?::([^:]+))?\z/))
+          group, artifact, version = match.captures
+          name = [group, artifact].join(":")
+          return if name.include?("$")
+
+          return [name, version]
+        end
+
+        return unless group
+
+        artifact = "#{artifact}#{suffix}" if suffix
+        name = suffix ? [group, artifact].join(":") : [group, artifact].join("::")
+        return if name.include?("$")
+
+        [name, version]
+      end
+
+      def self.mill_literal_setting(file_contents, setting)
+        values = []
+        variable = false
+
+        file_contents.scan(/def\s+#{setting}\s*(?::\s*[^=;\n]+)?=\s*([^;\n]+)/) do |(expression)|
+          literal = expression.match(/\A"((?:\\.|[^"\\])*)"\s*\z/)
+          if literal
+            values << literal[1]
+          else
+            variable = true
+          end
+        end
+
+        values.uniq!
+        values.first if !variable && values.length == 1
+      end
+
+      def self.mill_scala_binary_version(scala_version)
+        major, minor = scala_version.split(".")
+        return major if major == "3"
+        return "#{major}.#{minor}" if major == "2" && minor
+      end
+
+      def self.mill_scala_js_binary_version(scala_js_version)
+        major, minor = scala_js_version.split(".")
+        return "sjs0.6" if major == "0" && minor == "6"
+        return "sjs#{major}" if major && major != "0"
       end
 
       def self.gradle_dependency_name(group, name)

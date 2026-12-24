@@ -303,6 +303,223 @@ RSpec.describe Bibliothecary::Parsers::Maven do
                                                                                                                     })
   end
 
+  it "parses dependencies from build.mill" do
+    expect(described_class.analyse_contents("build.mill", load_fixture("mill/build.mill"))).to eq({
+      platform: "maven",
+      path: "build.mill",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi:upickle_2.13", requirement: "3.1.3", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.slf4j:slf4j-api", requirement: "1.7.36", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.lwjgl:lwjgl", requirement: "3.3.3", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scala-js:scalajs-dom_sjs1_2.13", requirement: "2.8.0", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.scalameta:semanticdb-scalac_2.13.12", requirement: "4.8.15", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core_2.13", requirement: "$catsVersion", type: "runtime", source: "build.mill"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi:utest_2.13", requirement: "0.8.2", type: "runtime", source: "build.mill"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses dependencies from build.sc" do
+    expect(described_class.analyse_contents("build.sc", load_fixture("mill/build.sc"))).to eq({
+      platform: "maven",
+      path: "build.sc",
+      project_name: nil,
+      dependencies: [
+        Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core_2.13", requirement: "2.9.0", type: "runtime", source: "build.sc"),
+        Bibliothecary::Dependency.new(platform: "maven", name: "com.google.guava:guava", requirement: "33.0.0-jre", type: "runtime", source: "build.sc"),
+      ],
+      kind: "manifest",
+      success: true,
+    })
+  end
+
+  it "parses Mill dependencies without a version" do
+    expect(described_class.parse_mill('def mvnDeps = Seq(mvn"com.example:example-bom-managed")').dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.example:example-bom-managed", requirement: "*", type: "runtime"),
+    ])
+  end
+
+  it "parses Mill dependencies from triple-quoted strings" do
+    single = described_class.parse_mill('def mvnDeps = Seq(mvn"com.google.guava:guava:33.0.0-jre")').dependencies
+    triple = described_class.parse_mill('def mvnDeps = Seq(mvn"""com.google.guava:guava:33.0.0-jre""")').dependencies
+
+    expect(triple).to eq(single)
+    expect(triple).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.google.guava:guava", requirement: "33.0.0-jre", type: "runtime"),
+    ])
+  end
+
+  it "ignores Mill dependencies in Scala comments" do
+    source = <<~SCALA
+      // mvn"org.old:line-commented:1"
+      /* ivy"org.old:block-commented:1" */
+      def mvnDeps = Seq(mvn"org.good:active:1")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.good:active", requirement: "1", type: "runtime"),
+    ])
+  end
+
+  it "uses the Scala 3 binary suffix for Mill dependencies" do
+    source = <<~SCALA
+      def scalaVersion = "3.3.1"
+      def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core_3", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "leaves Mill cross-dependencies unresolved when modules use different Scala versions" do
+    source = <<~SCALA
+      object one extends ScalaModule {
+        def scalaVersion = "2.13.12"
+      }
+      object two extends ScalaModule {
+        def scalaVersion = "3.3.1"
+        def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+      }
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "leaves Mill cross-dependencies unresolved when Scala versions are indirect" do
+    source = <<~SCALA
+      def scalaVersion = Versions.scala
+      def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "uses typed literal Mill Scala versions" do
+    source = <<~SCALA
+      def scalaVersion: String = "2.13.12"
+      def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel:cats-core_2.13", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "counts indirect typed Mill Scala versions in the ambiguity check" do
+    source = <<~SCALA
+      object one extends ScalaModule {
+        def scalaVersion = "2.13.12"
+      }
+      object two extends ScalaModule {
+        def scalaVersion: T[String] = T { "3.3.1" }
+        def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+      }
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "collects semicolon-separated Mill Scala versions independently" do
+    source = 'def scalaVersion = "2.13.12"; def scalaVersion = "3.3.1"; def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")'
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "does not treat Scala version concatenation as a literal" do
+    source = <<~SCALA
+      def scalaVersion = "2.13." + "12"
+      def mvnDeps = Seq(mvn"org.typelevel::cats-core:2.9.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.typelevel::cats-core", requirement: "2.9.0", type: "runtime"),
+    ])
+  end
+
+  it "resolves Mill full cross dependencies with platform suffixes" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def scalaJSVersion = "1.16.0"
+      def mvnDeps = Seq(mvn"org.foo:::bar::1.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.foo:bar_sjs1_2.13.12", requirement: "1.0", type: "runtime"),
+    ])
+  end
+
+  it "leaves Mill full cross platform dependencies unresolved when a version is indirect" do
+    source = <<~SCALA
+      def scalaVersion = Versions.scala
+      def scalaJSVersion = "1.16.0"
+      def mvnDeps = Seq(mvn"org.foo:::bar::1.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.foo:::bar", requirement: "1.0", type: "runtime"),
+    ])
+  end
+
+  it "uses only the binary Scala suffix for platformed Mill dependencies in plain ScalaModule files" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def mvnDeps = Seq(mvn"com.lihaoyi::upickle::3.1.3")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi:upickle_2.13", requirement: "3.1.3", type: "runtime"),
+    ])
+  end
+
+  it "leaves Mill platform dependencies unresolved in Scala Native files" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def scalaNativeVersion = "0.5.1"
+      def mvnDeps = Seq(mvn"com.lihaoyi::upickle::3.1.3")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "com.lihaoyi::upickle", requirement: "3.1.3", type: "runtime"),
+    ])
+  end
+
+  it "keeps a dollar reference in a Mill dependency version as the requirement" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def mvnDeps = Seq(mvn"org.scala-lang:scala-reflect:${scalaVersion()}")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([
+      Bibliothecary::Dependency.new(platform: "maven", name: "org.scala-lang:scala-reflect", requirement: "${scalaVersion()}", type: "runtime"),
+    ])
+  end
+
+  it "returns no Mill dependency for a dollar reference in the group or artifact" do
+    source = <<~SCALA
+      def scalaVersion = "2.13.12"
+      def mvnDeps = Seq(mvn"${scalaOrganization()}:scala-reflect:${scalaVersion()}", mvn"org.example:${artifact()}:1.0")
+    SCALA
+
+    expect(described_class.parse_mill(source).dependencies).to eq([])
+  end
+
+  it "matches Mill build files" do
+    expect(described_class.match?("build.mill")).to be(true)
+    expect(described_class.match?("sub/build.sc")).to be(true)
+  end
+
   it "parses dependencies from ivy.xml" do
     expect(described_class.analyse_contents("ivy.xml", load_fixture("ivy.xml"))).to eq({
                                                                                          platform: "maven",
