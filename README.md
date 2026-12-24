@@ -40,7 +40,15 @@ Search a directory for manifest files and parse the contents:
 Bibliothecary.analyse('./')
 ```
 
-All available config options are in: https://github.com/ecosyste-ms/bibliothecary/blob/master/lib/bibliothecary/configuration.rb
+To skip dependency directories at any depth, set `ignored_dir_names` before scanning a directory or passing a list of files. Names match whole directory components and are case-sensitive.
+
+```ruby
+Bibliothecary.configure do |config|
+  config.ignored_dir_names = %w[node_modules bower_components]
+end
+```
+
+This skips `frontend/node_modules/pkg/package.json` and keeps `frontend/my_node_modules/package.json`. The list defaults to empty, so the existing [configuration](lib/bibliothecary/configuration.rb) for `ignored_dirs` still matches paths relative to the scan root.
 
 ## Dependency fields
 

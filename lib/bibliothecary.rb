@@ -80,6 +80,10 @@ module Bibliothecary
     configuration.ignored_dirs
   end
 
+  def self.ignored_dir_names
+    configuration.ignored_dir_names
+  end
+
   def self.ignored_files
     configuration.ignored_files
   end

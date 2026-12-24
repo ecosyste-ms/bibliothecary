@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
 
 describe Bibliothecary do
   it "has a version number" do
@@ -475,6 +476,43 @@ describe Bibliothecary do
     expect(files.select { |item| item.end_with?("spec/fixtures/package.json") }).to eq []
 
     Bibliothecary.reset
+  end
+
+  it "skips named directories at any depth only when configured" do
+    Dir.mktmpdir do |root|
+      nested = "frontend/node_modules/pkg/package.json"
+      kept = %w[frontend/package.json frontend/my_node_modules/package.json test/fixtures/package.json]
+      [nested, *kept].each do |path|
+        file = File.join(root, path)
+        FileUtils.mkdir_p(File.dirname(file))
+        File.write(file, '{"dependencies":{"debug":"^4"}}')
+      end
+
+      expect(Bibliothecary.analyse(root).map { |result| result[:path] }).to include(nested)
+      Bibliothecary.configure { |config| config.ignored_dir_names = ["node_modules"] }
+      expect(Bibliothecary.analyse(root).map { |result| result[:path] }).to match_array(kept)
+    end
+  end
+
+  it "matches directory components consistently for supplied paths and contents" do
+    Bibliothecary.configure { |config| config.ignored_dir_names = %w[deps package.json] }
+    kept = %w[package.json app/mydeps/package.json app/Deps/package.json]
+    paths = kept + %w[deps/package.json app/deps/pkg/package.json app/package.json/Gemfile]
+    files = paths.map { |path| { file_path: path, contents: "{}" } }
+
+    expect(Bibliothecary.identify_manifests(paths)).to match_array(kept)
+    expect(Bibliothecary.load_file_info_list_from_paths(paths).map(&:relative_path)).to match_array(kept)
+    expect(Bibliothecary.load_file_info_list_from_contents(files).map(&:relative_path)).to match_array(kept)
+  end
+
+  it "checks directory names after resolving parent components" do
+    Bibliothecary.configure { |config| config.ignored_dir_names = ["deps"] }
+    paths = %w[app/deps/../package.json app/deps/package.json]
+    files = paths.map { |path| { file_path: path, contents: "{}" } }
+
+    expect(Bibliothecary.identify_manifests(paths)).to eq(["app/deps/../package.json"])
+    expect(Bibliothecary.load_file_info_list_from_paths(paths).map(&:relative_path)).to eq(["app/package.json"])
+    expect(Bibliothecary.load_file_info_list_from_contents(files).map(&:relative_path)).to eq(["app/package.json"])
   end
 
   it "only ignores directories that match by full relative path" do
