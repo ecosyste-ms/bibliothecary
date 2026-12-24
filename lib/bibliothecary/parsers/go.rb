@@ -206,6 +206,7 @@ module Bibliothecary
       def self.parse_go_sum(file_contents, options: {})
         deps = []
         file_contents.lines.map(&:strip).each do |line|
+          next if line.start_with?("#", "//")
           next unless (match = line.match(GOSUM_REGEXP))
 
           deps << Dependency.new(
