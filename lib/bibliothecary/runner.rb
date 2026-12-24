@@ -172,7 +172,7 @@ module Bibliothecary
       file_path_contents_hash.each do |file|
         info = FileInfo.new(nil, file[:file_path], file[:contents])
 
-        next if ignored_files.include?(info.relative_path)
+        next if ignored_input?(info.relative_path)
 
         add_matching_package_managers_for_file_to_list(file_list, info)
       end
@@ -186,7 +186,7 @@ module Bibliothecary
       paths.each do |path|
         info = FileInfo.new(nil, path)
 
-        next if ignored_files.include?(info.relative_path)
+        next if ignored_input?(info.relative_path)
 
         add_matching_package_managers_for_file_to_list(file_list, info)
       end
@@ -200,7 +200,11 @@ module Bibliothecary
       Find.find(path) do |subpath|
         info = FileInfo.new(path, subpath)
 
-        Find.prune if FileTest.directory?(subpath) && ignored_dirs.include?(info.relative_path)
+        if FileTest.directory?(subpath)
+          Find.prune if ignored_dirs.include?(info.relative_path)
+          Find.prune if !ignored_dir_names.empty? && ignored_dir_names.include?(File.basename(info.relative_path))
+          next
+        end
         next unless FileTest.file?(subpath)
         next if ignored_files.include?(info.relative_path)
 
@@ -252,7 +256,7 @@ module Bibliothecary
       allowed_file_list = file_list.reject do |f|
         ignored_dirs.include?(f) || f.start_with?(*ignored_dirs_with_slash)
       end
-      allowed_file_list = allowed_file_list.reject { |f| ignored_files.include?(f) }
+      allowed_file_list = allowed_file_list.reject { |f| ignored_input?(f) }
 
       # Fast path: use filename index directly for known manifest filenames
       # This avoids creating FileInfo objects and calling match? for each file
@@ -275,6 +279,17 @@ module Bibliothecary
 
     def ignored_dirs
       @configuration.ignored_dirs
+    end
+
+    def ignored_dir_names
+      @configuration.ignored_dir_names
+    end
+
+    def ignored_input?(path)
+      return true if ignored_files.include?(path)
+      return false if ignored_dir_names.empty?
+
+      File.dirname(path).split("/").any? { |dir| ignored_dir_names.include?(dir) }
     end
 
     def ignored_files
