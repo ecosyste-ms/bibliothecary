@@ -405,6 +405,41 @@ describe Bibliothecary::Parsers::NPM do
     ])
   end
 
+  it "uses the installed commit for git dependencies requested by semver range or branch in package-lock.json" do
+    contents = JSON.dump(
+      {
+        name: "js-app",
+        version: "1.0.0",
+        lockfileVersion: 1,
+        requires: true,
+        dependencies: {
+          "semver-range": {
+            version: "github:owner/semver-range#0123456789abcdef0123456789abcdef01234567",
+            from: "github:owner/semver-range#semver:^1.2.0",
+          },
+          "branch-dep": {
+            version: "github:owner/branch-dep#89abcdef0123456789abcdef0123456789abcdef",
+            from: "github:owner/branch-dep#main",
+          },
+          "tag-dep": {
+            version: "github:owner/tag-dep#fedcba9876543210fedcba9876543210fedcba98",
+            from: "github:owner/tag-dep#v2.0.0",
+          },
+          "no-from": {
+            version: "github:owner/no-from#0011223344556677889900112233445566778899",
+          },
+        },
+      }
+    )
+
+    expect(described_class.analyse_contents("package-lock.json", contents)[:dependencies]).to eq([
+      Bibliothecary::Dependency.new(platform: "npm", name: "semver-range", requirement: "0123456789abcdef0123456789abcdef01234567", type: "runtime", source: "package-lock.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "branch-dep", requirement: "89abcdef0123456789abcdef0123456789abcdef", type: "runtime", source: "package-lock.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "tag-dep", requirement: "2.0.0", type: "runtime", source: "package-lock.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "no-from", requirement: "0011223344556677889900112233445566778899", type: "runtime", source: "package-lock.json"),
+    ])
+  end
+
   it "parses newer package-lock.json with dev and integrity fields" do
     analysis = described_class.analyse_contents("2018-package-lock/package-lock.json", load_fixture("2018-package-lock/package-lock.json"))
     expect(analysis.except(:dependencies)).to eq({
