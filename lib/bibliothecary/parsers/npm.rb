@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "set"
 
 module Bibliothecary
   module Parsers
@@ -135,7 +136,7 @@ module Bibliothecary
       end
 
       def self.parse_npm_alias(name, requirement)
-        return [name, requirement, nil] unless requirement.include?("npm:")
+        return [name, requirement, nil] unless requirement.start_with?("npm:")
 
         aliased_requirement = requirement.delete_prefix("npm:")
         package_name, _, version = aliased_requirement.rpartition("@")
@@ -154,39 +155,38 @@ module Bibliothecary
 
         raise "appears to be a lockfile rather than manifest format" if manifest.key?("lockfileVersion")
 
-        dependencies = manifest.fetch("dependencies", [])
-          .reject { |name, _requirement| name.start_with?("//") } # Omit comment keys. They are valid in package.json: https://groups.google.com/g/nodejs/c/NmL7jdeuw0M/m/yTqI05DRQrIJ
-          .map do |name, requirement|
-            name, requirement, original_name = parse_npm_alias(name, requirement)
+        groups = {
+          "dependencies" => "runtime",
+          "devDependencies" => "development",
+          "optionalDependencies" => "optional",
+          "peerDependencies" => "peer",
+        }
+        optional = manifest["optionalDependencies"]
+        peer_meta = manifest["peerDependenciesMeta"]
+        dependencies = groups.flat_map do |group, type|
+          entries = manifest[group]
+          next [] unless entries.is_a?(Hash)
 
+          entries.filter_map do |key, spec|
+            next if key.start_with?("//") || !spec.is_a?(String)
+            next if type == "runtime" && optional.is_a?(Hash) && optional[key].is_a?(String)
+
+            name, requirement, original_name = parse_npm_alias(key, spec)
+            meta = peer_meta[key] if type == "peer" && peer_meta.is_a?(Hash)
+            optional_peer = meta.is_a?(Hash) && meta["optional"] == true
             Dependency.new(
               name: name,
               original_name: original_name,
               requirement: requirement,
               original_requirement: original_name.nil? ? nil : requirement,
-              type: "runtime",
+              type: type,
+              optional: (true if type == "optional" || optional_peer),
               local: requirement.start_with?("file:"),
               source: options.fetch(:filename, nil),
               platform: platform_name
             )
           end
-
-        dependencies += manifest.fetch("devDependencies", [])
-          .reject { |name, _requirement| name.start_with?("//") } # Omit comment keys. They are valid in package.json: https://groups.google.com/g/nodejs/c/NmL7jdeuw0M/m/yTqI05DRQrIJ
-          .map do |name, requirement|
-            name, requirement, original_name = parse_npm_alias(name, requirement)
-
-            Dependency.new(
-              name: name,
-              original_name: original_name,
-              requirement: requirement,
-              original_requirement: original_name.nil? ? nil : requirement,
-              type: "development",
-              local: requirement.start_with?("file:"),
-              source: options.fetch(:filename, nil),
-              platform: platform_name
-            )
-          end
+        end
 
         ParserResult.new(dependencies: dependencies)
       end
@@ -286,149 +286,153 @@ module Bibliothecary
         deps
       end
 
-      def self.parse_v5_pnpm_lock(parsed_contents, source = nil)
-        dependency_mapping = parsed_contents.fetch("dependencies", {})
-          .merge(parsed_contents.fetch("devDependencies", {}))
+      def self.pnpm_package(key, details, format)
+        key = key.delete_prefix("/")
+        return if key.start_with?("file:", "link:", "workspace:")
 
-        parsed_contents["packages"]
-          .map do |name_version, details|
-            # e.g. "/debug/2.6.9" or "/@babel/types/7.28.1"
-            name, _slash, version = name_version.sub(/^\//, "").rpartition("/")
+        # Older lockfiles prefix non-default registry keys with the host.
+        if format < 9 && key.match?(%r{[/@]\d+\.\d+\.\d+})
+          key = key.sub(%r{\A(?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?/}, "")
+        end
+        if format == 5
+          name, _, version = key.rpartition("/")
+          version = version.partition("_").first
+        else
+          name, version = key.split(/(?<!^)@/, 2)
+          version = version&.partition("(")&.first
+        end
+        return if version&.start_with?("file:", "link:", "workspace:")
 
-            # e.g. "/debug/2.2.0_supports-color@1.2.0:"
-            version = version.split("_", 2)[0]
-
-            # e.g. "alias-package: /zod/3.24.2"
-            original_name = nil
-            original_requirement = nil
-            if (alias_dep = dependency_mapping.find { |_n, v| v.start_with?("/#{name}/") })
-              original_name = alias_dep[0]
-              original_requirement = alias_dep[1].split("/", 3)[2] # e.g. "/zod/3.24.2"
-            end
-
-            is_dev = details["dev"] == true
-
-            Dependency.new(
-              name: name,
-              requirement: version,
-              original_name: original_name,
-              original_requirement: original_requirement,
-              type: is_dev ? "development" : "runtime",
-              source: source,
-              platform: platform_name,
-              integrity: details.dig("resolution", "integrity")
-            )
-          end
+        # Hosted packages can use a repository URL instead of a registry key.
+        if !name&.match?(%r{\A(?:@[^/]+/)?[^/@:]+\z}) || version.to_s.empty?
+          name = details["name"]
+          version = details["version"]
+        elsif version.include?("/") && details["version"]
+          name = details["name"] || name
+          version = details["version"]
+        end
+        [name, version] unless name.to_s.empty? || version.to_s.empty?
       end
 
-      def self.parse_v6_pnpm_lock(parsed_contents, source = nil)
-        dependency_mapping = parsed_contents.fetch("dependencies", {})
-          .merge(parsed_contents.fetch("devDependencies", {}))
-
-        parsed_contents["packages"]
-          .map do |name_version, details|
-            # e.g. "/debug@2.6.9:"
-            name, version = name_version.sub(/^\//, "").split(/(?<!^)@/, 2)
-
-            # e.g. "debug@2.2.0(supports-color@1.2.0)"
-            version = version.split("(", 2).first
-
-            # e.g.
-            #  alias-package:
-            #    specifier: npm:zod
-            #    version: /zod@3.24.2
-            original_name = nil
-            original_requirement = nil
-            if (alias_dep = dependency_mapping.find { |_n, info| info["specifier"] == "npm:#{name}" })
-              original_name = alias_dep[0]
-              original_requirement = alias_dep[1]["version"].sub(/^\//, "").split("@", 2)[1]
-            end
-
-            is_dev = details["dev"] == true
-
-            Dependency.new(
-              name: name,
-              requirement: version,
-              original_name: original_name,
-              original_requirement: original_requirement,
-              type: is_dev ? "development" : "runtime",
-              source: source,
-              platform: platform_name,
-              integrity: details.dig("resolution", "integrity")
-            )
-          end
+      def self.parse_v5_pnpm_lock(lock, source = nil)
+        parse_legacy_pnpm_lock(lock, source, 5)
       end
 
-      def self.parse_v9_pnpm_lock(parsed_contents, source = nil)
-        dependencies = parsed_contents.fetch("importers", {}).fetch(".", {}).fetch("dependencies", {})
-        dev_dependencies = parsed_contents.fetch("importers", {}).fetch(".", {}).fetch("devDependencies", {})
-        dependency_mapping = dependencies.merge(dev_dependencies)
-        packages = parsed_contents.fetch("packages", {})
-
-        # "dependencies" is in "packages" for < v9 and in "snapshots" for >= v9
-        # as of https://github.com/pnpm/pnpm/pull/7700.
-        parsed_contents["snapshots"]
-          .map do |name_version, _details|
-            # e.g. "debug@2.6.9" or "@babel/types@7.28.1"
-            name, version = name_version.split(/(?<!^)@/, 2)
-
-            # e.g. "debug@2.2.0(supports-color@1.2.0)"
-            version = version.split("(", 2).first
-
-            # e.g.
-            #  alias-package:
-            #    specifier: npm:zod
-            #    version: zod@3.24.2
-            original_name = nil
-            original_requirement = nil
-            if (alias_dep = dependency_mapping.find { |_n, info| info["specifier"] == "npm:#{name}" })
-              original_name = alias_dep[0]
-              original_requirement = alias_dep[1]["version"].split("@", 2)[1]
-            end
-
-            # TODO: the "dev" field was removed in v9 lockfiles (https://github.com/pnpm/pnpm/pull/7808)
-            # The proper way to set this for v9+ is to build a lookup of deps to
-            # their "dependencies", and then recurse through each package's
-            # parents. If the direct dep(s) that required them are all
-            # "devDependencies" then we can consider them "dev == true". This
-            # should be done using a DAG data structure, though, to be efficient
-            # and avoid cycles.
-            is_dev ||= dev_dependencies.any? do |dev_name, dev_details|
-              dev_name == name && dev_details["version"] == version
-            end
-
-            # In v9, integrity is stored in packages section, not snapshots
-            package_key = "#{name}@#{version}"
-            integrity = packages.dig(package_key, "resolution", "integrity")
-
-            Dependency.new(
-              name: name,
-              requirement: version,
-              original_name: original_name,
-              original_requirement: original_requirement,
-              type: is_dev ? "development" : "runtime",
-              source: source,
-              platform: platform_name,
-              integrity: integrity
-            )
-          end
+      def self.parse_v6_pnpm_lock(lock, source = nil)
+        parse_legacy_pnpm_lock(lock, source, 6)
       end
 
-      # This method currently has been tested to support:
-      #   lockfileVersion: '9.0'
-      #   lockfileVersion: '6.0'
-      #   lockfileVersion: '5.4'
+      def self.pnpm_reference(name, entry, packages, format)
+        ref = entry.is_a?(Hash) ? entry["version"] : entry
+        key = case format
+              when 5 then "/#{name}/#{ref}"
+              when 6 then "/#{name}@#{ref}"
+              else "#{name}@#{ref}"
+              end
+        return key if packages.key?(key)
+
+        ref if packages.key?(ref)
+      end
+
+      def self.pnpm_imports(lock, packages, format)
+        requests = {}
+        importers = lock.fetch("importers", {}).values
+        importers << lock if format < 9
+        importers.each do |importer|
+          %w[dependencies devDependencies optionalDependencies].each do |group|
+            importer.fetch(group, {}).each do |name, entry|
+              key = pnpm_reference(name, entry, packages, format)
+              next unless key
+
+              yield key, group if block_given?
+              (requests[key] ||= []) << name
+            end
+          end
+        end
+        requests
+      end
+
+      def self.parse_legacy_pnpm_lock(lock, source, format)
+        packages = lock.fetch("packages", {})
+        requests = pnpm_imports(lock, packages, format)
+        packages.filter_map do |key, details|
+          name, version = pnpm_package(key, details, format)
+          next unless name
+
+          original_name = requests[key]&.find { |requested| requested != name }
+          Dependency.new(
+            name: name,
+            requirement: version,
+            original_name: original_name,
+            original_requirement: original_name && version,
+            type: details["dev"] ? "development" : "runtime",
+            source: source,
+            platform: platform_name,
+            integrity: details.dig("resolution", "integrity")
+          )
+        end
+      end
+
+      def self.pnpm_reachable(roots, snapshots)
+        seen = Set.new
+        until roots.empty?
+          key = roots.pop
+          next unless seen.add?(key)
+
+          %w[dependencies optionalDependencies].each do |group|
+            snapshots[key].fetch(group, {}).each do |name, entry|
+              child = pnpm_reference(name, entry, snapshots, 9)
+              roots << child if child
+            end
+          end
+        end
+        seen
+      end
+
+      def self.parse_v9_pnpm_lock(lock, source = nil)
+        packages = lock.fetch("packages", {})
+        snapshots = lock.fetch("snapshots", packages)
+        runtime = []
+        development = []
+        requests = pnpm_imports(lock, snapshots, 9) do |key, group|
+          roots = group == "devDependencies" ? development : runtime
+          roots << key
+        end
+
+        # Keep peer contexts distinct until every workspace's runtime paths are known.
+        dev_only = pnpm_reachable(development, snapshots) - pnpm_reachable(runtime, snapshots)
+        snapshots.filter_map do |key, details|
+          metadata = packages.fetch(key.partition("(").first, details)
+          name, version = pnpm_package(key, metadata, 9)
+          next unless name
+
+          # A shared snapshot has only one original_name across all importers.
+          names = requests[key]&.uniq
+          original_name = names.first if names&.one? && names.first != name
+          Dependency.new(
+            name: name,
+            requirement: version,
+            original_name: original_name,
+            original_requirement: original_name && version,
+            type: dev_only.include?(key) ? "development" : "runtime",
+            source: source,
+            platform: platform_name,
+            integrity: metadata.dig("resolution", "integrity")
+          )
+        end
+      end
+
       def self.parse_pnpm_lock(contents, options: {})
         parsed = YAML.load(contents)
         lockfile_version = parsed["lockfileVersion"].to_i
 
         dependencies = case lockfile_version
                        when 5
-                         parse_v5_pnpm_lock(parsed, options.fetch(:filename, nil))
+                         parse_v5_pnpm_lock(parsed, options[:filename])
                        when 6
-                         parse_v6_pnpm_lock(parsed, options.fetch(:filename, nil))
-                       else # v9+
-                         parse_v9_pnpm_lock(parsed, options.fetch(:filename, nil))
+                         parse_v6_pnpm_lock(parsed, options[:filename])
+                       else
+                         parse_v9_pnpm_lock(parsed, options[:filename])
                        end
         ParserResult.new(dependencies: dependencies)
       end
