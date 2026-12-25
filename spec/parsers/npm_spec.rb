@@ -172,6 +172,92 @@ describe Bibliothecary::Parsers::NPM do
                                                                                                               })
   end
 
+  it "keeps peer and optional declarations, including aliases and optional peer metadata" do
+    manifest = {
+      dependencies: { watcher: "1", core: "^1" },
+      optionalDependencies: { watcher: "npm:@org/watcher@^2", "// note" => "ignore" },
+      devDependencies: { react: "19.0.0" },
+      peerDependencies: { react: ">=18", adapter: "^3" },
+      peerDependenciesMeta: { adapter: { optional: true } },
+    }
+    result = Bibliothecary.analyse_file("package.json", JSON.generate(manifest)).first
+    expect(result[:dependencies].map { |d| [d.name, d.requirement, d.type, d.optional] }).to contain_exactly(
+      ["core", "^1", "runtime", nil],
+      ["@org/watcher", "^2", "optional", true],
+      ["react", "19.0.0", "development", nil],
+      ["react", ">=18", "peer", nil],
+      ["adapter", "^3", "peer", true]
+    )
+  end
+
+  it "skips local pnpm 5 keys and preserves scoped names" do
+    result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
+      lockfileVersion: 5.4
+      packages:
+        file:vendor/lib.tgz: {name: lib, version: 1.0.0}
+        /@scope/tool/1.2.3_react@18.0.0: {dev: true}
+    YAML
+    expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to eq([["@scope/tool", "1.2.3"]])
+  end
+
+  it "parses mixed registry, hosted and local keys in pnpm 6" do
+    result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
+      lockfileVersion: '6.0'
+      packages:
+        /react@18.2.0: {}
+        /@scope/tool@1.2.3(react@18.2.0): {}
+        file:vendor/lib.tgz: {name: lib, version: 1.0.0}
+        github.com/org/repo/abc123: {name: hosted, version: 2.0.0}
+        github.com/org/unknown/abc123: {}
+    YAML
+    expect(result[:success]).to be(true)
+    expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to contain_exactly(
+      ["react", "18.2.0"], ["@scope/tool", "1.2.3"], ["hosted", "2.0.0"]
+    )
+  end
+
+  it "follows pnpm 9 workspace paths through cycles and gives runtime paths precedence" do
+    result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
+      lockfileVersion: '9.0'
+      importers:
+        .: {}
+        packages/tools:
+          devDependencies:
+            tool: {specifier: 'npm:@org/tool', version: '@org/tool@1.0.0(react@18.0.0)'}
+        packages/app:
+          optionalDependencies:
+            '@org/tool': {specifier: ^1, version: 1.0.0(react@19.0.0)}
+      packages:
+        '@org/tool@1.0.0': {resolution: {integrity: sha512-abc}}
+      snapshots:
+        '@org/tool@1.0.0(react@18.0.0)':
+          dependencies: {helper: 2.0.0}
+        '@org/tool@1.0.0(react@19.0.0)':
+          dependencies: {shared: 1.0.0}
+        helper@2.0.0:
+          optionalDependencies: {shared: 1.0.0, cycle: 1.0.0}
+        cycle@1.0.0:
+          dependencies: {helper: 2.0.0}
+        shared@1.0.0: {}
+        unreferenced@1.0.0: {}
+        local@file:vendor/lib.tgz: {}
+        sibling@link:../sibling: {}
+    YAML
+    deps = result[:dependencies]
+    expect(deps.map { |d| [d.name, d.type] }).to contain_exactly(
+      ["@org/tool", "development"], ["@org/tool", "runtime"],
+      ["helper", "development"], ["cycle", "development"],
+      ["shared", "runtime"], ["unreferenced", "runtime"]
+    )
+    aliased = deps.find { |d| d.original_name == "tool" }
+    expect([aliased.requirement, aliased.original_requirement, aliased.integrity]).to eq(["1.0.0", "1.0.0", "sha512-abc"])
+  end
+
+  it "accepts an empty pnpm 9 workspace without snapshots" do
+    result = Bibliothecary.analyse_file("pnpm-lock.yaml", "lockfileVersion: '9.0'\nimporters: {.: {}}").first
+    expect(result).to include(success: true, dependencies: [])
+  end
+
   it "parses dependencies from pnpm-lock.yaml with lockfile version 5" do
     result = described_class.analyse_contents("pnpm-lock.yaml", load_fixture("pnpm-lockfile-version-5/pnpm-lock.yaml"))
 
