@@ -193,16 +193,27 @@ describe Bibliothecary::Parsers::NPM do
   it "skips local pnpm 5 keys and preserves scoped names" do
     result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
       lockfileVersion: 5.4
+      importers:
+        packages/tools:
+          devDependencies:
+            tool: /@scope/tool/1.2.3_react@18.0.0
       packages:
         file:vendor/lib.tgz: {name: lib, version: 1.0.0}
+        github.com/org/repo/abc123: {name: hosted, version: 2.0.0}
         /@scope/tool/1.2.3_react@18.0.0: {dev: true}
     YAML
-    expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to eq([["@scope/tool", "1.2.3"]])
+    expect(result[:dependencies].map { |d| [d.name, d.requirement, d.original_name] }).to contain_exactly(
+      ["hosted", "2.0.0", nil], ["@scope/tool", "1.2.3", "tool"]
+    )
   end
 
   it "parses mixed registry, hosted and local keys in pnpm 6" do
     result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
       lockfileVersion: '6.0'
+      importers:
+        packages/tools:
+          dependencies:
+            tool: {specifier: 'npm:@scope/tool', version: /@scope/tool@1.2.3(react@18.2.0)}
       packages:
         /react@18.2.0: {}
         /@scope/tool@1.2.3(react@18.2.0): {}
@@ -211,9 +222,44 @@ describe Bibliothecary::Parsers::NPM do
         github.com/org/unknown/abc123: {}
     YAML
     expect(result[:success]).to be(true)
+    expect(result[:dependencies].find { |d| d.name == "@scope/tool" }.original_name).to eq("tool")
     expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to contain_exactly(
       ["react", "18.2.0"], ["@scope/tool", "1.2.3"], ["hosted", "2.0.0"]
     )
+  end
+
+  [5, 6].each do |format|
+    it "keeps scoped and unscoped packages from custom pnpm #{format} registries" do
+      separator = format == 5 ? "/" : "@"
+      result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
+        lockfileVersion: '#{format}.0'
+        packages:
+          registry.example.com/foo#{separator}1.0.0:
+            resolution: {integrity: sha512-foo}
+          registry.example.com:4873/@org/bar#{separator}2.0.0-beta.1:
+            resolution: {integrity: sha512-bar}
+          github.com/org/unknown/abc123: {}
+      YAML
+      expect(result[:dependencies].map { |d| [d.name, d.requirement, d.integrity] }).to contain_exactly(
+        ["foo", "1.0.0", "sha512-foo"], ["@org/bar", "2.0.0-beta.1", "sha512-bar"]
+      )
+    end
+
+    it "retains an explicit pnpm #{format} alias alongside a direct reference" do
+      key = format == 5 ? "/foo/1.0.0" : "/foo@1.0.0"
+      result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
+        lockfileVersion: '#{format}.0'
+        dependencies:
+          renamed: #{format == 5 ? key : "{specifier: 'npm:foo', version: #{key}}"}
+        optionalDependencies:
+          foo: #{format == 5 ? "1.0.0" : "{specifier: ^1, version: 1.0.0}"}
+        packages:
+          #{key}: {}
+      YAML
+      expect(result[:dependencies].map { |d| [d.name, d.original_name, d.original_requirement] }).to eq(
+        [["foo", "renamed", "1.0.0"]]
+      )
+    end
   end
 
   it "follows pnpm 9 workspace paths through cycles and gives runtime paths precedence" do
@@ -251,6 +297,34 @@ describe Bibliothecary::Parsers::NPM do
     )
     aliased = deps.find { |d| d.original_name == "tool" }
     expect([aliased.requirement, aliased.original_requirement, aliased.integrity]).to eq(["1.0.0", "1.0.0", "sha512-abc"])
+  end
+
+  it "keeps catalog aliases only when the workspace importers agree on the name" do
+    result = Bibliothecary.analyse_file("pnpm-lock.yaml", <<~YAML).first
+      lockfileVersion: '9.0'
+      importers:
+        packages/app:
+          dependencies:
+            ui: {specifier: 'catalog:', version: '@scope/ui@2.0.0'}
+            helper: {specifier: 'npm:shared', version: shared@1.0.0}
+        packages/tools:
+          devDependencies:
+            shared: {specifier: ^1, version: 1.0.0}
+      snapshots:
+        '@scope/ui@2.0.0': {}
+        shared@1.0.0: {}
+    YAML
+    expect(result[:dependencies].map { |d| [d.name, d.original_name, d.original_requirement] }).to contain_exactly(
+      ["@scope/ui", "ui", "2.0.0"], ["shared", nil, nil]
+    )
+  end
+
+  it "uses the hosted package version in the Next.js pnpm 9 lockfile" do
+    result = Bibliothecary.analyse_file("pnpm-lock.yaml", load_fixture("nextjs/pnpm-lock.yaml")).first
+    expect(result[:success]).to be(true)
+    versions = result[:dependencies].select { |d| d.name == "ci-info" }.map(&:requirement)
+    expect(versions).to include("2.0.0")
+    expect(versions).not_to include(%r{^https?://})
   end
 
   it "accepts an empty pnpm 9 workspace without snapshots" do

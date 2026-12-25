@@ -290,6 +290,10 @@ module Bibliothecary
         key = key.delete_prefix("/")
         return if key.start_with?("file:", "link:", "workspace:")
 
+        # Older lockfiles prefix non-default registry keys with the host.
+        if format < 9 && key.match?(%r{[/@]\d+\.\d+\.\d+})
+          key = key.sub(%r{\A(?:[\w-]+(?:\.[\w-]+)+|localhost)(?::\d+)?/}, "")
+        end
         if format == 5
           name, _, version = key.rpartition("/")
           version = version.partition("_").first
@@ -300,8 +304,11 @@ module Bibliothecary
         return if version&.start_with?("file:", "link:", "workspace:")
 
         # Hosted packages can use a repository URL instead of a registry key.
-        unless name&.match?(%r{\A(?:@[^/]+/)?[^/@:]+\z}) && !version.to_s.empty?
+        if !name&.match?(%r{\A(?:@[^/]+/)?[^/@:]+\z}) || version.to_s.empty?
           name = details["name"]
+          version = details["version"]
+        elsif version.include?("/") && details["version"]
+          name = details["name"] || name
           version = details["version"]
         end
         [name, version] unless name.to_s.empty? || version.to_s.empty?
@@ -315,21 +322,44 @@ module Bibliothecary
         parse_legacy_pnpm_lock(lock, source, 6)
       end
 
-      def self.parse_legacy_pnpm_lock(lock, source, format)
-        aliases = {}
-        %w[dependencies devDependencies optionalDependencies].each do |group|
-          lock.fetch(group, {}).each do |name, entry|
-            ref = entry.is_a?(Hash) ? entry["version"] : entry
-            aliases[ref] = name if ref.to_s.start_with?("/")
+      def self.pnpm_reference(name, entry, packages, format)
+        ref = entry.is_a?(Hash) ? entry["version"] : entry
+        key = case format
+              when 5 then "/#{name}/#{ref}"
+              when 6 then "/#{name}@#{ref}"
+              else "#{name}@#{ref}"
+              end
+        return key if packages.key?(key)
+
+        ref if packages.key?(ref)
+      end
+
+      def self.pnpm_imports(lock, packages, format)
+        requests = {}
+        importers = lock.fetch("importers", {}).values
+        importers << lock if format < 9
+        importers.each do |importer|
+          %w[dependencies devDependencies optionalDependencies].each do |group|
+            importer.fetch(group, {}).each do |name, entry|
+              key = pnpm_reference(name, entry, packages, format)
+              next unless key
+
+              yield key, group if block_given?
+              (requests[key] ||= []) << name
+            end
           end
         end
+        requests
+      end
 
-        lock.fetch("packages", {}).filter_map do |key, details|
+      def self.parse_legacy_pnpm_lock(lock, source, format)
+        packages = lock.fetch("packages", {})
+        requests = pnpm_imports(lock, packages, format)
+        packages.filter_map do |key, details|
           name, version = pnpm_package(key, details, format)
           next unless name
 
-          original_name = aliases[key]
-          original_name = nil if original_name == name
+          original_name = requests[key]&.find { |requested| requested != name }
           Dependency.new(
             name: name,
             requirement: version,
@@ -343,16 +373,6 @@ module Bibliothecary
         end
       end
 
-      def self.pnpm_references(group, snapshots)
-        group.filter_map do |name, entry|
-          ref = entry.is_a?(Hash) ? entry["version"] : entry
-          key = "#{name}@#{ref}"
-          next key if snapshots.key?(key)
-
-          ref if snapshots.key?(ref)
-        end
-      end
-
       def self.pnpm_reachable(roots, snapshots)
         seen = Set.new
         until roots.empty?
@@ -360,7 +380,10 @@ module Bibliothecary
           next unless seen.add?(key)
 
           %w[dependencies optionalDependencies].each do |group|
-            roots.concat(pnpm_references(snapshots[key].fetch(group, {}), snapshots))
+            snapshots[key].fetch(group, {}).each do |name, entry|
+              child = pnpm_reference(name, entry, snapshots, 9)
+              roots << child if child
+            end
           end
         end
         seen
@@ -371,27 +394,21 @@ module Bibliothecary
         snapshots = lock.fetch("snapshots", packages)
         runtime = []
         development = []
-        aliases = {}
-        lock.fetch("importers", {}).each_value do |importer|
-          %w[dependencies optionalDependencies devDependencies].each do |group|
-            entries = importer.fetch(group, {})
-            roots = group == "devDependencies" ? development : runtime
-            roots.concat(pnpm_references(entries, snapshots))
-            entries.each do |name, entry|
-              next unless entry.is_a?(Hash) && entry["specifier"].to_s.start_with?("npm:")
-
-              aliases[entry["version"]] = name
-            end
-          end
+        requests = pnpm_imports(lock, snapshots, 9) do |key, group|
+          roots = group == "devDependencies" ? development : runtime
+          roots << key
         end
 
         # Keep peer contexts distinct until every workspace's runtime paths are known.
         dev_only = pnpm_reachable(development, snapshots) - pnpm_reachable(runtime, snapshots)
         snapshots.filter_map do |key, details|
-          name, version = pnpm_package(key, details, 9)
+          metadata = packages.fetch(key.partition("(").first, details)
+          name, version = pnpm_package(key, metadata, 9)
           next unless name
 
-          original_name = aliases[key]
+          # A shared snapshot has only one original_name across all importers.
+          names = requests[key]&.uniq
+          original_name = names.first if names&.one? && names.first != name
           Dependency.new(
             name: name,
             requirement: version,
@@ -400,7 +417,7 @@ module Bibliothecary
             type: dev_only.include?(key) ? "development" : "runtime",
             source: source,
             platform: platform_name,
-            integrity: packages.dig("#{name}@#{version}", "resolution", "integrity")
+            integrity: metadata.dig("resolution", "integrity")
           )
         end
       end
