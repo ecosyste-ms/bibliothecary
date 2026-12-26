@@ -116,7 +116,7 @@ module Bibliothecary
         dependencies.flat_map do |name, requirement|
           type = requirement.fetch("dev", false) ? "development" : "runtime"
           # use the requested ref when it is an exact version tag, otherwise the installed commit
-          version = requirement.key?("from") ? requirement["from"][/#(?:semver:)?v?(\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.+-]+)?)\z/, 1] : nil
+          version = requirement.key?("from") ? requirement["from"][/#(?:semver:)?v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?)\z/, 1] : nil
           version ||= requirement["version"].split("#").last
           child_dependencies = if depth >= PACKAGE_LOCK_JSON_MAX_DEPTH
                                  []

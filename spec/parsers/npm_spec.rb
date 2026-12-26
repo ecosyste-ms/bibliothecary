@@ -421,6 +421,14 @@ describe Bibliothecary::Parsers::NPM do
             version: "github:owner/branch-dep#89abcdef0123456789abcdef0123456789abcdef",
             from: "github:owner/branch-dep#main",
           },
+          "stable-branch-dep": {
+            version: "github:owner/stable-branch-dep#4567890123abcdef4567890123abcdef45678901",
+            from: "github:owner/stable-branch-dep#4.2-stable",
+          },
+          "partial-semver-range": {
+            version: "github:owner/partial-semver-range#abcdef0123456789abcdef0123456789abcdef01",
+            from: "github:owner/partial-semver-range#semver:1.2",
+          },
           "tag-dep": {
             version: "github:owner/tag-dep#fedcba9876543210fedcba9876543210fedcba98",
             from: "github:owner/tag-dep#v2.0.0",
@@ -435,6 +443,8 @@ describe Bibliothecary::Parsers::NPM do
     expect(described_class.analyse_contents("package-lock.json", contents)[:dependencies]).to eq([
       Bibliothecary::Dependency.new(platform: "npm", name: "semver-range", requirement: "0123456789abcdef0123456789abcdef01234567", type: "runtime", source: "package-lock.json"),
       Bibliothecary::Dependency.new(platform: "npm", name: "branch-dep", requirement: "89abcdef0123456789abcdef0123456789abcdef", type: "runtime", source: "package-lock.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "stable-branch-dep", requirement: "4567890123abcdef4567890123abcdef45678901", type: "runtime", source: "package-lock.json"),
+      Bibliothecary::Dependency.new(platform: "npm", name: "partial-semver-range", requirement: "abcdef0123456789abcdef0123456789abcdef01", type: "runtime", source: "package-lock.json"),
       Bibliothecary::Dependency.new(platform: "npm", name: "tag-dep", requirement: "2.0.0", type: "runtime", source: "package-lock.json"),
       Bibliothecary::Dependency.new(platform: "npm", name: "no-from", requirement: "0011223344556677889900112233445566778899", type: "runtime", source: "package-lock.json"),
     ])
