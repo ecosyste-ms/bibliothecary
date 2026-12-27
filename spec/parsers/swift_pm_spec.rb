@@ -66,6 +66,16 @@ describe Bibliothecary::Parsers::SwiftPM do
     })
   end
 
+  it "reads registry pins alongside source control pins in Package.resolved v3" do
+    result = described_class.analyse_contents("Package.resolved", load_fixture("Package.resolved.3"))
+
+    expect(result[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["github.com/1024jp/GzipSwift", "5.2.0"],
+      ["apple.swift-service-context", "1.3.0"],
+      ["github.com/tuist/snapshots", "0.1.0"],
+    ])
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("Package.swift")).to be_truthy
     expect(described_class.match?("Package.resolved")).to be_truthy

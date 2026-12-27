@@ -110,11 +110,10 @@ module Bibliothecary
           end
         else # version 2+
           json["pins"].map do |dependency|
-            name = dependency["location"].gsub(%r{^https?://}, "").gsub(/\.git$/, "")
             version = dependency["state"]["version"]
             Dependency.new(
               platform: platform_name,
-              name: name,
+              name: resolved_pin_name(dependency),
               requirement: version,
               type: "runtime",
               source: source
@@ -122,6 +121,15 @@ module Bibliothecary
           end
         end
         ParserResult.new(dependencies: deps)
+      end
+
+      def self.resolved_pin_name(pin)
+        location = pin["location"]
+        if pin["kind"] == "registry" && location.to_s.empty?
+          location = pin["originalLocation"]
+          return pin["identity"] if location.to_s.empty?
+        end
+        location.gsub(%r{^https?://}, "").gsub(/\.git$/, "")
       end
     end
   end
