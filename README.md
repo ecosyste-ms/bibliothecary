@@ -97,6 +97,7 @@ The `integrity` field is populated for lockfiles that include per-dependency has
 | uv.lock | pypi | `sha256:...` |
 | composer.lock | packagist | `sha1=...` |
 | Cargo.lock | cargo | `sha256=...` |
+| conda-lock.yml | conda | `sha256-...` or `md5-...` |
 | Podfile.lock | cocoapods | `sha1=...` |
 | mix.lock | hex | `sha256=...` |
 | rebar.lock | hex | `sha256=...` |
@@ -115,6 +116,7 @@ The `integrity` field is populated for lockfiles that include per-dependency has
 - Anaconda
   - environment.yml
   - environment.yaml
+  - conda-lock.yml
 - Apk
   - APKBUILD
 - Bazel

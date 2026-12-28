@@ -8,24 +8,41 @@ module Bibliothecary
       include Bibliothecary::Analyser
 
       def self.file_patterns
-        ["environment.yml", "environment.yaml"]
+        ["environment.yml", "environment.yaml", "conda-lock.yml"]
       end
 
       def self.mapping
         {
-          match_filename("environment.yml") => {
+          match_filenames("environment.yml", "environment.yaml") => {
             parser: :parse_conda,
             kind: "manifest",
-            can_have_lockfile: false,
           },
-          match_filename("environment.yaml") => {
-            parser: :parse_conda,
-            kind: "manifest",
-            can_have_lockfile: false,
+          match_filename("conda-lock.yml") => {
+            parser: :parse_lock,
+            kind: "lockfile",
           },
         }
       end
 
+      def self.parse_lock(file_contents, options: {})
+        lock = YAML.safe_load(file_contents, permitted_classes: [Time])
+        dependencies = lock.fetch("package", []).filter_map do |pkg|
+          next unless pkg.is_a?(Hash) && pkg["name"] && pkg["manager"] != "pip"
+
+          hashes = pkg["hash"] || {}
+          algorithm = %w[sha256 md5].find { |key| !hashes[key].to_s.empty? }
+          Dependency.new(
+            name: pkg["name"],
+            requirement: pkg["version"].to_s,
+            type: pkg["category"] == "dev" ? "development" : "runtime",
+            optional: pkg["optional"],
+            integrity: algorithm && [algorithm, hashes[algorithm]].join("-"),
+            source: options[:filename],
+            platform: platform_name
+          )
+        end
+        ParserResult.new(dependencies: dependencies.uniq)
+      end
 
       def self.parse_conda(file_contents, options: {})
         manifest = YAML.load(file_contents)
