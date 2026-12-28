@@ -53,7 +53,7 @@ describe Bibliothecary::Dependency do
       expect([dep1, dep2, dep3].uniq).to eq([dep1, dep2])
     end
 
-    it "can be serialized with to_h" do
+    it "serializes and hashes the same ordered fields" do
       attrs = {
         name: "foo",
         requirement: "1.0.0",
@@ -72,6 +72,7 @@ describe Bibliothecary::Dependency do
       dep = described_class.new(**attrs)
 
       expect(dep.to_h).to eq(attrs)
+      expect(dep.hash).to eq(dep.to_h.values.hash)
     end
 
     it "sets empty requirement to wildcard" do

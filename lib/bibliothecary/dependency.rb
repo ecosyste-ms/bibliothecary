@@ -80,7 +80,10 @@ module Bibliothecary
     end
 
     def hash
-      FIELDS.map { |f| public_send(f) }.hash
+      [
+        name, requirement, original_requirement, platform, type, direct,
+        deprecated, local, optional, original_name, source, integrity
+      ].hash
     end
   end
 end
