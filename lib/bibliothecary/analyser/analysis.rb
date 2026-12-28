@@ -20,10 +20,12 @@ module Bibliothecary
       def analyse_file_info(file_info_list, options: {})
         matching_info = file_info_list
           .select(&method(:match_info?))
+        by_directory = matching_info.group_by { |info| File.dirname(info.relative_path) }
 
         matching_info.flat_map do |info|
+          siblings = by_directory.fetch(File.dirname(info.relative_path))
           analyse_contents_from_info(info, options: options)
-            .merge(related_paths: related_paths(info, matching_info))
+            .merge(related_paths: related_paths(info, siblings))
         end
       end
       alias analyze_file_info analyse_file_info
@@ -87,12 +89,10 @@ module Bibliothecary
         kind = determine_kind_from_info(info)
         relate_to_kind = first_matching_mapping_details(info)
           .fetch(:related_to, %w[manifest lockfile].reject { |k| k == kind })
-        dirname = File.dirname(info.relative_path)
 
         infos
           .reject { |i| i == info }
           .select { |i| relate_to_kind.include?(determine_kind_from_info(i)) }
-          .select { |i| File.dirname(i.relative_path) == dirname }
           .select(&method(:determine_can_have_lockfile_from_info))
           .map(&:relative_path)
           .sort
