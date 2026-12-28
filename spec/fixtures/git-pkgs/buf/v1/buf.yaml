@@ -1,0 +1,5 @@
+version: v1
+name: buf.build/atelier/invoice
+deps:
+  - buf.build/atelier/types
+  - proto.example.org:8443/ledger/money:stable

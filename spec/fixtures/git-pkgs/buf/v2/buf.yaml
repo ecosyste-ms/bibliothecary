@@ -1,0 +1,8 @@
+version: v2
+modules:
+  - path: proto/invoice
+    name: buf.build/atelier/invoice
+  - path: proto/stock
+deps:
+  - buf.build/atelier/types
+  - buf.build/atelier/money:9247f4104d234e2fa5f28ed89a1ee738
