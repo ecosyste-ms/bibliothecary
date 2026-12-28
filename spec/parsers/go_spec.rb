@@ -175,6 +175,26 @@ describe Bibliothecary::Parsers::Go do
     ])
   end
 
+  it "keeps require order and applies replacements only to the matching module and version" do
+    go_mod = <<~GOMOD
+      module example.com/app
+
+      require (
+        example.com/a v1.0.0
+        example.com/b v1.0.0
+        example.com/c v1.0.0
+      )
+      replace (
+        example.com/b => ../b
+        example.com/a v1.1.0 => ../a
+        example.com/unused => ../unused
+      )
+    GOMOD
+
+    result = Bibliothecary.analyse_file("go.mod", go_mod).first
+    expect(result[:dependencies].map(&:name)).to eq(%w[example.com/a ../b example.com/c])
+  end
+
   it "parses a quoted replacement path containing spaces" do
     go_mod = <<~GOMOD
       module example.com/app
