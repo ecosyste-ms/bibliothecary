@@ -1,0 +1,72 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+packages:
+
+  a@git+ssh://git@github.com/owner/a.git#1111111111111111111111111111111111111111:
+    resolution: {commit: 1111111111111111111111111111111111111111, repo: git@github.com:owner/a.git, type: git}
+    version: 1.2.3
+
+  b@https://codeload.github.com/owner/b/tar.gz/2222222222222222222222222222222222222222:
+    resolution: {tarball: https://codeload.github.com/owner/b/tar.gz/2222222222222222222222222222222222222222}
+    version: 1.0.0
+
+  c@2.0.0:
+    resolution: {integrity: sha512-abc, tarball: https://npm.example.com/c/-/c-2.0.0.tgz}
+
+  d@https://github.com/owner/d.git#3333333333333333333333333333333333333333:
+    resolution:
+      commit: 3333333333333333333333333333333333333333
+      repo: https://github.com/owner/d.git
+      type: git
+    version: 0.1.0
+
+  e@1.0.0:
+    resolution: {integrity: sha512-eee}
+
+  f@git+https://git.example.com/group/proj#5555555555555555555555555555555555555555:
+    resolution: {commit: 5555555555555555555555555555555555555555, repo: https://git.example.com/group/proj, type: git}
+    version: 0.2.0
+
+  g@git+ssh://git@github.com/owner/g.git#6666666666666666666666666666666666666666:
+    resolution: {commit: 6666666666666666666666666666666666666666, repo: git@github.com:owner/g.git, type: git}
+
+  h@https://codeload.github.com/owner/h/tar.gz/7777777777777777777777777777777777777777:
+    resolution: {tarball: https://codeload.github.com/owner/h/tar.gz/7777777777777777777777777777777777777777}
+
+  foo@file:packages/foo:
+    resolution: {directory: packages/foo, type: directory}
+
+  bar@file:vendor/bar-1.0.0.tgz:
+    resolution: {integrity: sha512-bar, tarball: file:vendor/bar-1.0.0.tgz}
+    version: 1.0.0
+
+  '@scope/baz@link:packages/baz':
+    resolution: {directory: packages/baz, type: directory}
+
+snapshots:
+
+  a@git+ssh://git@github.com/owner/a.git#1111111111111111111111111111111111111111: {}
+
+  b@https://codeload.github.com/owner/b/tar.gz/2222222222222222222222222222222222222222: {}
+
+  c@2.0.0: {}
+
+  d@https://github.com/owner/d.git#3333333333333333333333333333333333333333: {}
+
+  e@1.0.0: {}
+
+  f@git+https://git.example.com/group/proj#5555555555555555555555555555555555555555: {}
+
+  g@git+ssh://git@github.com/owner/g.git#6666666666666666666666666666666666666666: {}
+
+  h@https://codeload.github.com/owner/h/tar.gz/7777777777777777777777777777777777777777: {}
+
+  foo@file:packages/foo: {}
+
+  bar@file:vendor/bar-1.0.0.tgz: {}
+
+  '@scope/baz@link:packages/baz': {}
