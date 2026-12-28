@@ -394,6 +394,22 @@ describe Bibliothecary do
     Bibliothecary.reset
   end
 
+  it "keeps traversal order and relates lockfiles only within each directory" do
+    Dir.mktmpdir do |root|
+      Dir.mkdir(File.join(root, "packages"))
+      %w[package.json packages/package.json].each { |path| File.write(File.join(root, path), "{}") }
+      %w[yarn.lock packages/yarn.lock].each { |path| File.write(File.join(root, path), "") }
+
+      results = described_class.analyse(root)
+      expect(results.map { |result| [result[:path], result[:related_paths]] }).to eq([
+        ["package.json", ["yarn.lock"]],
+        ["packages/package.json", ["packages/yarn.lock"]],
+        ["packages/yarn.lock", ["packages/package.json"]],
+        ["yarn.lock", ["package.json"]],
+      ])
+    end
+  end
+
   it "handles empty manifests" do
     # If we run the analysis in pwd, confusion about absolute vs.
     # relative paths is concealed because both work
