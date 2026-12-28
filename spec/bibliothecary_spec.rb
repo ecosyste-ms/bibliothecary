@@ -648,6 +648,18 @@ describe Bibliothecary do
     expect(file_infos.map(&:platform)).to eq %w[rubygems go npm]
   end
 
+  it "matches custom paths, unindexed suffixes and nested filenames during discovery" do
+    paths = %w[app/index.js .github/workflows/build.yml app/demo.nimble nix/sources.json app/requirements/dev.txt]
+    infos = described_class.load_file_info_list_from_paths(paths)
+
+    expect(infos.map { |info| info.package_manager&.platform_name }).to eq([nil, "actions", "nimble", "nix", "pypi"])
+  end
+
+  it "matches a filename after cleaning a trailing path component" do
+    result = described_class.analyse_file("package.json/.", "{}").first
+    expect(result).to include(platform: "npm", path: "package.json")
+  end
+
   it "matches package manager from names and contents of files." do
     file_path_contents_hash = [
       {
