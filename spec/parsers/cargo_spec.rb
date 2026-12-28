@@ -22,6 +22,26 @@ describe Bibliothecary::Parsers::Cargo do
                                                                                              })
   end
 
+  it "keeps runtime dependencies when the development table is absent" do
+    manifest = <<~TOML
+      [dependencies]
+      serde = { version = "1", features = ["derive"] }
+      helper = { path = "../helper" }
+    TOML
+    result = Bibliothecary.analyse_file("Cargo.toml", manifest).first
+    expect(result[:dependencies]).to contain_exactly(have_attributes(name: "serde", requirement: "1", type: "runtime"))
+  end
+
+  it "keeps development dependencies when the runtime table is absent" do
+    result = Bibliothecary.analyse_file("Cargo.toml", "[dev-dependencies]\ntempfile = \"3\"").first
+    expect(result[:dependencies]).to contain_exactly(have_attributes(name: "tempfile", requirement: "3", type: "development"))
+  end
+
+  it "accepts workspace manifests with neither table" do
+    entries = [["Cargo.toml", -> { "[workspace]\nmembers = [\"crates/*\"]" }]]
+    expect(Bibliothecary.analyse_entries(entries).first).to include(success: true, dependencies: [])
+  end
+
   it "parses dependencies from Cargo.lock" do
     result = described_class.analyse_contents("Cargo.lock", load_fixture("Cargo.lock"))
     expect(result).to include({
