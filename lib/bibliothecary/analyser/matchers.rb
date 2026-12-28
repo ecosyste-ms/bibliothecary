@@ -6,24 +6,29 @@ module Bibliothecary
       def match_filename(filename, case_insensitive: false)
         filename = filename.downcase if case_insensitive
         suffix = "/#{filename}"
-        lambda do |path|
+        matcher = lambda do |path|
           path = path.downcase if case_insensitive
           path == filename || path.end_with?(suffix)
         end
+        matcher.define_singleton_method(:filenames) { [filename] }
+        matcher
       end
 
       def match_filenames(*filenames)
         suffixes = filenames.map { |name| "/#{name}" }
-        ->(path) { filenames.include?(path) || path.end_with?(*suffixes) }
+        matcher = ->(path) { filenames.include?(path) || path.end_with?(*suffixes) }
+        matcher.define_singleton_method(:filenames) { filenames }
+        matcher
       end
 
       def match_extension(filename, case_insensitive: false)
-        if case_insensitive
-          filename = filename.downcase
-          ->(path) { path.downcase.end_with?(filename) }
-        else
-          ->(path) { path.end_with?(filename) }
+        filename = filename.downcase if case_insensitive
+        matcher = lambda do |path|
+          path = path.downcase if case_insensitive
+          path.end_with?(filename)
         end
+        matcher.define_singleton_method(:suffix) { filename }
+        matcher
       end
 
       def mapping_entry_match?(matcher, details, info)
@@ -52,12 +57,13 @@ module Bibliothecary
         first_matching_mapping_details(info).any?
       end
 
-      # Get mapping details for this file, using cache if available.
-      # The cache is stored on the FileInfo object to avoid repeated lookups.
+      def mapping_entries
+        @mapping_entries ||= mapping.to_a.freeze
+      end
+
       def first_matching_mapping_details(info)
         info.cached_mapping_details(self) do
-          @mapping_entries ||= mapping.to_a
-          entry = @mapping_entries.find { |matcher, details| mapping_entry_match?(matcher, details, info) }
+          entry = mapping_entries.find { |matcher, details| mapping_entry_match?(matcher, details, info) }
           # Keep mutable details local to this file.
           next {} unless entry
 

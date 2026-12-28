@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "set"
+
 module Bibliothecary
   # A class that allows bibliothecary to run with multiple configurations at once, rather than with one global.
   # A runner is created every time a file is targeted to be parsed. Don't call
@@ -51,7 +53,6 @@ module Bibliothecary
     end
 
     # Get candidate package managers for a file path using filename/extension index.
-    # Falls back to all package managers for unindexed patterns.
     def candidate_package_managers(path)
       filename = File.basename(path)
       filename_lower = filename.downcase
@@ -65,8 +66,32 @@ module Bibliothecary
         return ext_candidates if filename_lower.end_with?(ext)
       end
 
-      # Fall back to all package managers for unindexed patterns
-      package_managers
+      # FileInfo cleans these paths before matching, which can change the basename.
+      return package_managers if filename == "." || filename == ".."
+
+      names, suffixes, custom = @fallback_index ||= build_fallback_index
+      return package_managers if names.include?(filename_lower) || filename_lower.end_with?(*suffixes)
+
+      custom
+    end
+
+    # Some literal paths and suffixes appear only in mapping.
+    def build_fallback_index
+      names = Set.new
+      suffixes = []
+      custom = []
+      package_managers.each do |pm|
+        pm.mapping_entries.each do |matcher, _|
+          if matcher.respond_to?(:filenames)
+            matcher.filenames.each { |name| names << File.basename(name).downcase }
+          elsif matcher.respond_to?(:suffix)
+            suffixes << matcher.suffix.downcase
+          else
+            custom << pm
+          end
+        end
+      end
+      [names.freeze, suffixes.freeze, custom.uniq.freeze].freeze
     end
 
     # Build an index mapping lowercase filenames to candidate parsers
@@ -117,7 +142,7 @@ module Bibliothecary
       index = {}
 
       package_managers.each do |pm|
-        pm.mapping.each_key do |matcher|
+        pm.mapping_entries.each do |matcher, _|
           next unless matcher.is_a?(Proc)
 
           # Extract extensions from the matcher
