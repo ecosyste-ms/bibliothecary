@@ -34,6 +34,7 @@ describe Bibliothecary do
           Bibliothecary::Parsers::Go,
           Bibliothecary::Parsers::Hackage,
           Bibliothecary::Parsers::Haxelib,
+          Bibliothecary::Parsers::Helm,
           Bibliothecary::Parsers::Hex,
           Bibliothecary::Parsers::Homebrew,
           Bibliothecary::Parsers::Julia,

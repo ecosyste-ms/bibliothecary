@@ -25,6 +25,10 @@ module Bibliothecary
           .fetch(:can_have_lockfile, true)
       end
 
+      def related_file_group(_info)
+        self
+      end
+
       def groupable?(info)
         # More package managers are groupable than ungroupable, but the methods
         # to get this information should be positive.
