@@ -13,6 +13,7 @@ describe Bibliothecary do
           Bibliothecary::Parsers::Actions,
           Bibliothecary::Parsers::Alpm,
           Bibliothecary::Parsers::Apk,
+          Bibliothecary::Parsers::Asdf,
           Bibliothecary::Parsers::Bazel,
           Bibliothecary::Parsers::BentoML,
           Bibliothecary::Parsers::Bower,

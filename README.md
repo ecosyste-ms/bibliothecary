@@ -121,6 +121,8 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - conda-lock.yml
 - Apk
   - APKBUILD
+- asdf
+  - .tool-versions
 - Bazel
   - MODULE.bazel
 - BentoML
