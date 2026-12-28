@@ -24,6 +24,10 @@ module Bibliothecary
     runner.analyse(path, ignore_unparseable_files: ignore_unparseable_files)
   end
 
+  def self.analyse_entries(entries, ignore_unparseable_files: true)
+    runner.analyse_entries(entries, ignore_unparseable_files: ignore_unparseable_files)
+  end
+
   # deprecated; use load_file_info_list.
   def self.load_file_list(path)
     runner.load_file_list(path)
@@ -103,6 +107,7 @@ module Bibliothecary
   class << self
     attr_writer :configuration
     alias analyze analyse
+    alias analyze_entries analyse_entries
     alias analyze_file analyse_file
   end
 
