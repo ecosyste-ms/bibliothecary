@@ -59,7 +59,13 @@ module Bibliothecary
           @mapping_entries ||= mapping.to_a
           entry = @mapping_entries.find { |matcher, details| mapping_entry_match?(matcher, details, info) }
           # Keep mutable details local to this file.
-          entry ? entry.last.transform_values { |value| value.frozen? ? value : value.dup } : {}
+          next {} unless entry
+
+          entry.last.transform_values do |value|
+            next value.map(&:clone) if value.is_a?(Array)
+
+            value.frozen? ? value : value.dup
+          end
         end
       end
     end
