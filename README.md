@@ -40,6 +40,17 @@ Search a directory for manifest files and parse the contents:
 Bibliothecary.analyse('./')
 ```
 
+`analyse_entries` accepts an enumerable of pairs. Each pair contains a normalized, repository-relative file path and a callable that returns the file contents as a string.
+
+```ruby
+entries = paths.lazy.map { |path| [path, -> { repository.read(path) }] }
+Bibliothecary.analyse_entries(entries)
+```
+
+Bibliothecary calls each reader at most once, before advancing to the next entry. It reads files that match a parser or need a content check, then associates manifests and lockfiles in directory order. The last entry for a repeated path takes precedence.
+
+For archives, supply regular files with forward slashes and strip the archive root first. The caller handles links, archive metadata and size limits.
+
 To skip dependency directories at any depth, set `ignored_dir_names` before scanning a directory or passing a list of files. Names match whole directory components and are case-sensitive.
 
 ```ruby

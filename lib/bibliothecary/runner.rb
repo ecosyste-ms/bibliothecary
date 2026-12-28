@@ -16,7 +16,50 @@ module Bibliothecary
 
     def analyse(path, ignore_unparseable_files: true)
       info_list = load_file_info_list(path, ignore_unparseable_files: ignore_unparseable_files)
+      analyse_file_infos(info_list)
+    end
+    alias analyze analyse
 
+    def analyse_entries(entries, ignore_unparseable_files: true)
+      files = {}
+      prefixes = ignored_dirs.map { |dir| "#{dir}/" }
+      entries.each do |path, loader|
+        unless normalized_entry_path?(path)
+          raise ArgumentError, "expected a normalized repository-relative file path"
+        end
+        next if ignored_dirs.include?(".") || path.start_with?(*prefixes) || ignored_input?(path)
+        raise ArgumentError, "expected a callable content reader" unless loader.respond_to?(:call)
+
+        info = FileInfo.new(nil, path, relative_path: path, contents_loader: loader)
+        managers = applicable_package_managers(info)
+        if managers.first.nil?
+          files.delete(path)
+          files[path] = [FileInfo.new(nil, path)] unless ignore_unparseable_files
+          next
+        end
+
+        # A streaming reader can only access the current entry.
+        info.contents
+        files[path] = managers.map do |manager|
+          copy = info.dup
+          copy.package_manager = manager
+          copy
+        end
+      end
+
+      paths = files.keys.sort_by { |path| path.split("/") }
+      analyse_file_infos(paths.flat_map { |path| files.fetch(path) })
+    end
+    alias analyze_entries analyse_entries
+
+    def normalized_entry_path?(path)
+      return false unless path.is_a?(String)
+      return false if path.empty? || path.include?("\0") || path.include?("\\") || path.match?(%r{\A[A-Za-z]:/})
+
+      path.split("/", -1).none? { |part| part.empty? || part == "." || part == ".." }
+    end
+
+    def analyse_file_infos(info_list)
       # Each package manager needs to see its entire list so it can
       # associate related manifests and lockfiles for example.
       analyses = package_managers.map do |pm|
@@ -32,7 +75,6 @@ module Bibliothecary
 
       analyses
     end
-    alias analyze analyse
 
     # deprecated; use load_file_info_list.
     def load_file_list(path)

@@ -11,7 +11,11 @@ module Bibliothecary
 
     def contents
       @contents ||=
-        if @folder_path.nil?
+        if @contents_loader
+          contents = @contents_loader.call
+          @contents_loader = nil
+          Bibliothecary.utf8_string(contents)
+        elsif @folder_path.nil?
           # if we have no folder_path then we aren't dealing with a
           # file that's actually on the filesystem
           nil
@@ -24,8 +28,9 @@ module Bibliothecary
     # the contents can be nil and lazy-loaded; we allow
     # contents to be passed in here to allow pulling them
     # from somewhere other than the disk.
-    def initialize(folder_path, full_path, contents = nil, relative_path: nil)
+    def initialize(folder_path, full_path, contents = nil, relative_path: nil, contents_loader: nil)
       @contents = contents
+      @contents_loader = contents_loader
       @package_manager = nil
       @mapping_cache = {}
 
