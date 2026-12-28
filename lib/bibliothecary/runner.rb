@@ -223,7 +223,7 @@ module Bibliothecary
 
     def common_extensions
       @common_extensions ||= %w[
-        .gemspec .nuspec .csproj .cabal .podspec .podspec.json
+        .gemspec .nuspec .csproj .vbproj .fsproj .cabal .podspec .podspec.json
       ].freeze
     end
 

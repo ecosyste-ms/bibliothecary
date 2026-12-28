@@ -9,7 +9,7 @@ module Bibliothecary
       include Bibliothecary::Analyser
 
       def self.file_patterns
-        ["Project.json", "Project.lock.json", "packages.lock.json", "packages.config", "*.nuspec", "*.csproj", "paket.lock", "project.assets.json", "*.deps.json"]
+        ["Project.json", "Project.lock.json", "packages.lock.json", "packages.config", "*.nuspec", "*.csproj", "*.vbproj", "*.fsproj", "Directory.Packages.props", "paket.lock", "project.assets.json", "*.deps.json"]
       end
 
       def self.mapping
@@ -34,6 +34,12 @@ module Bibliothecary
             kind: "manifest",
             parser: :parse_nuspec,
           },
+          match_filename("Directory.Packages.props") => {
+            kind: "manifest",
+            parser: :parse_central_packages,
+          },
+          match_extension(".vbproj") => { kind: "manifest", parser: :parse_csproj },
+          match_extension(".fsproj") => { kind: "manifest", parser: :parse_csproj },
           match_extension(".csproj") => {
             kind: "manifest",
             parser: :parse_csproj,
@@ -120,6 +126,26 @@ module Bibliothecary
         ParserResult.new(dependencies: dependencies)
       rescue StandardError
         ParserResult.new(dependencies: [])
+      end
+
+      def self.parse_central_packages(file_contents, options: {})
+        xml = Ox.parse(file_contents)
+        project = xml.locate("Project").first || xml
+        dependencies = project.locate("ItemGroup/*").filter_map do |item|
+          next unless %w[PackageVersion GlobalPackageReference].include?(item.value)
+
+          name = item[:Include] || item[:Update]
+          next if name.to_s.empty?
+
+          Dependency.new(
+            name: name,
+            requirement: item[:Version] || item.locate("Version").first&.text,
+            type: item.value == "GlobalPackageReference" ? "development" : "runtime",
+            source: options[:filename],
+            platform: platform_name
+          )
+        end
+        ParserResult.new(dependencies: dependencies)
       end
 
       def self.parse_csproj(file_contents, options: {})

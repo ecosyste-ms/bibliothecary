@@ -249,6 +249,9 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - packages.config
   - \*.nuspec
   - \*.csproj
+  - \*.vbproj
+  - \*.fsproj
+  - Directory.Packages.props
   - paket.lock
   - project.assets.json
   - \*.deps.json
