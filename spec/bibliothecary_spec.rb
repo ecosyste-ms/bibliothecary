@@ -478,6 +478,22 @@ describe Bibliothecary do
     Bibliothecary.reset
   end
 
+  it "normalizes the scan root while keeping nested paths relative to it" do
+    Dir.mktmpdir do |root|
+      Dir.mkdir(File.join(root, "app"))
+      file = File.join(root, "app/package.json")
+      File.write(file, '{"name":"sample"}')
+      scan_root = Pathname.new("#{root}/app/.././/")
+
+      info = described_class.load_file_info_list(scan_root).first
+      expect(info.folder_path).to eq(root)
+      expect(info.full_path).to eq(file)
+      expect(info.relative_path).to eq("app/package.json")
+      expect(info.contents).to eq('{"name":"sample"}')
+      expect(described_class.analyse(scan_root).first[:path]).to eq("app/package.json")
+    end
+  end
+
   it "skips named directories at any depth only when configured" do
     Dir.mktmpdir do |root|
       nested = "frontend/node_modules/pkg/package.json"

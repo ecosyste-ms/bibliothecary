@@ -196,17 +196,25 @@ module Bibliothecary
 
     def load_file_info_list(path)
       file_list = []
+      root = File.path(path)
+      prefix = File.join(root, "")
+      folder = Pathname.new(root).cleanpath.to_path
+      clean_prefix = folder == "." ? "" : File.join(folder, "")
 
       Find.find(path) do |subpath|
-        info = FileInfo.new(path, subpath)
+        # Find appends directory entries to the original root, including any ./ or ../ components.
+        relative_path = subpath == root ? ".".dup : subpath.delete_prefix(prefix)
 
         if FileTest.directory?(subpath)
-          Find.prune if ignored_dirs.include?(info.relative_path)
-          Find.prune if !ignored_dir_names.empty? && ignored_dir_names.include?(File.basename(info.relative_path))
+          Find.prune if ignored_dirs.include?(relative_path)
+          Find.prune if !ignored_dir_names.empty? && ignored_dir_names.include?(File.basename(relative_path))
           next
         end
         next unless FileTest.file?(subpath)
-        next if ignored_files.include?(info.relative_path)
+        next if ignored_files.include?(relative_path)
+
+        full_path = relative_path == "." ? folder.dup : clean_prefix + relative_path
+        info = FileInfo.new(folder.dup, full_path, relative_path: relative_path)
 
         add_matching_package_managers_for_file_to_list(file_list, info)
       end
