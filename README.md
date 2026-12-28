@@ -162,6 +162,10 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - deno.lock
 - Docker
   - docker-compose\*.yml
+  - docker-compose.yaml
+  - compose.yml
+  - compose.yaml
+  - Dockerfile.\*
   - Dockerfile
 - Dub
   - dub.json

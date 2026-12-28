@@ -9,17 +9,20 @@ module Bibliothecary
       DOCKER_COMPOSE_REGEXP = /docker-compose[a-zA-Z0-9\-_\.]*\.yml$/
 
       def self.file_patterns
-        ["docker-compose*.yml", "Dockerfile"]
+        %w[docker-compose*.yml docker-compose.yaml compose.yml compose.yaml Dockerfile Dockerfile.*]
       end
 
       def self.mapping
         {
+          match_filenames("docker-compose.yaml", "compose.yml", "compose.yaml") => {
+            kind: 'manifest', parser: :parse_docker_compose, related_to: ['manifest']
+          },
           lambda { |p| DOCKER_COMPOSE_REGEXP.match(p) } => {
             kind: 'manifest',
             parser: :parse_docker_compose,
             related_to: [ 'manifest' ]
           },
-          match_filename("Dockerfile") => {
+          ->(path) { %r{(?:\A|/)Dockerfile(?:\.[^/]+)?\z}.match?(path) } => {
             kind: 'manifest',
             parser: :parse_dockerfile,
             related_to: [ 'manifest' ]

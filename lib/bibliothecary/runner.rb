@@ -157,7 +157,7 @@ module Bibliothecary
         pm.file_patterns.each do |pattern|
           # Extension globs are handled separately. Keep the unqualified name
           # for patterns like requirements*.txt and docker-compose*.yml.
-          next if pattern.include?("/") || pattern.start_with?("*.")
+          next if pattern.include?("/") || pattern.start_with?("*.") || pattern.end_with?(".*")
 
           key = pattern.delete("*").downcase
           index[key] ||= []
@@ -168,6 +168,12 @@ module Bibliothecary
       # Deduplicate and freeze
       index.transform_values! { |v| v.uniq.freeze }
       index.freeze
+    end
+
+    def filename_prefixes
+      @filename_prefixes ||= package_managers.flat_map(&:file_patterns)
+        .select { |pattern| pattern.end_with?(".*") && !pattern.include?("/") }
+        .map { |pattern| pattern.delete_suffix("*").downcase }.freeze
     end
 
     def build_path_index
@@ -344,7 +350,8 @@ module Bibliothecary
         end
 
         # Check extension index
-        matched = extension_index.keys.any? { |ext| filename_lower.end_with?(ext) }
+        matched = filename_prefixes.any? { |prefix| filename_lower.start_with?(prefix) && filename_lower.size > prefix.size } ||
+          extension_index.keys.any? { |ext| filename_lower.end_with?(ext) }
         manifests << file_path if matched
       end
       manifests.sort
