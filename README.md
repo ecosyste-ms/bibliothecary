@@ -172,6 +172,8 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - elm-package.json
   - elm_dependencies.json
   - elm-stuff/exact-dependencies.json
+- Git
+  - .gitmodules
 - Go
   - go.mod
   - go.sum
