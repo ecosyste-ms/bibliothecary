@@ -8,11 +8,16 @@ module Bibliothecary
       include Bibliothecary::Analyser
 
       def self.file_patterns
-        ["elm-package.json", "elm_dependencies.json", "elm-stuff/exact-dependencies.json"]
+        ["elm.json", "elm-package.json", "elm_dependencies.json", "elm-stuff/exact-dependencies.json"]
       end
 
       def self.mapping
         {
+          match_filename("elm.json") => {
+            kind: "manifest",
+            parser: :parse_elm_json,
+            can_have_lockfile: false,
+          },
           match_filenames("elm-package.json", "elm_dependencies.json") => {
             kind: "manifest",
             parser: :parse_json_runtime_manifest,
@@ -22,6 +27,26 @@ module Bibliothecary
             parser: :parse_json_lock,
           },
         }
+      end
+
+      def self.parse_elm_json(file_contents, options: {})
+        manifest = JSON.parse(file_contents)
+        dependencies = []
+        { "dependencies" => "runtime", "test-dependencies" => "test" }.each do |key, type|
+          packages = manifest.fetch(key, {})
+          groups = manifest["type"] == "application" ? packages : { "direct" => packages }
+          %w[direct indirect].each do |group|
+            groups.fetch(group, {}).each do |name, version|
+              next unless version.is_a?(String)
+
+              dependencies << Dependency.new(
+                name: name, requirement: version, type: type, direct: group == "direct",
+                source: options[:filename], platform: platform_name
+              )
+            end
+          end
+        end
+        ParserResult.new(dependencies: dependencies, project_name: manifest["name"])
       end
 
       def self.parse_json_runtime_manifest(file_contents, options: {})
