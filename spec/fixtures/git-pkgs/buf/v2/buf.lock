@@ -1,0 +1,5 @@
+version: v2
+deps:
+  - name: buf.build/atelier/money
+    commit: 9247f4104d234e2fa5f28ed89a1ee738
+    digest: b5:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff

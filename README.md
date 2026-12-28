@@ -101,6 +101,7 @@ The `integrity` field is populated for lockfiles that include per-dependency has
 | mix.lock | hex | `sha256=...` |
 | rebar.lock | hex | `sha256=...` |
 | manifest.toml (Gleam) | hex | `sha256=...` |
+| buf.lock | buf | `b5:...` or `shake256:...` |
 | stack.yaml.lock | hackage | `sha256=...` |
 
 ## Supported package manager file formats
@@ -123,6 +124,9 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - bentofile.yaml
 - Bower
   - bower.json
+- Buf
+  - buf.yaml
+  - buf.lock
 - Cargo
   - Cargo.toml
   - Cargo.lock

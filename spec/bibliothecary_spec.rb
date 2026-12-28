@@ -16,6 +16,7 @@ describe Bibliothecary do
           Bibliothecary::Parsers::Bazel,
           Bibliothecary::Parsers::BentoML,
           Bibliothecary::Parsers::Bower,
+          Bibliothecary::Parsers::Buf,
           Bibliothecary::Parsers::Cargo,
           Bibliothecary::Parsers::Carthage,
           Bibliothecary::Parsers::Clojars,

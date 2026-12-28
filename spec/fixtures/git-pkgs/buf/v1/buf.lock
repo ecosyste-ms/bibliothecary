@@ -1,0 +1,7 @@
+version: v1
+deps:
+  - remote: proto.example.org:8443
+    owner: ledger
+    repository: money
+    commit: 9247f4104d234e2fa5f28ed89a1ee738
+    digest: shake256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
