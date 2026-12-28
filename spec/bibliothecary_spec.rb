@@ -50,6 +50,7 @@ describe Bibliothecary do
           Bibliothecary::Parsers::Nuget,
           Bibliothecary::Parsers::Ollama,
           Bibliothecary::Parsers::Packagist,
+          Bibliothecary::Parsers::PreCommit,
           Bibliothecary::Parsers::Pub,
           Bibliothecary::Parsers::Pypi,
           Bibliothecary::Parsers::Rpm,
