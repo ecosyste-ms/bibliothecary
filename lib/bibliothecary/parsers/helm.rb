@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "yaml"
+require "date"
 require "time"
 
 module Bibliothecary
@@ -19,10 +20,9 @@ module Bibliothecary
         "https://prometheus-community.github.io/helm-charts" => "prometheus-community",
       }.freeze
 
-      def self.package_name(entry)
+      def self.package_name(entry, repository)
         name = entry["name"]
-        repository = entry["repository"].to_s
-        return name if repository.start_with?("file://") || name.to_s.include?("/")
+        return name if repository.start_with?("file://") || name.include?("/")
 
         namespace = entry["artifacthub_repository_name"]
         namespace = REPOSITORIES[repository.delete_suffix("/")] unless namespace.is_a?(String) && namespace.match?(/\A[\w.-]+\z/)
@@ -42,10 +42,18 @@ module Bibliothecary
         }
       end
 
+      def self.related_file_group(info)
+        [self, File.basename(info.relative_path, ".*")]
+      end
+
+      def self.load_chart(contents)
+        YAML.safe_load(contents, permitted_classes: [Date, Time], aliases: true)
+      end
+
       def self.helm_requirements?(contents)
         return false unless contents.include?("dependencies")
 
-        doc = YAML.safe_load(contents, permitted_classes: [Time])
+        doc = load_chart(contents)
         doc.is_a?(Hash) && doc["dependencies"].is_a?(Array) &&
           doc["dependencies"].all? { |dep| dep.is_a?(Hash) && dep.key?("name") }
       rescue Psych::Exception
@@ -53,16 +61,32 @@ module Bibliothecary
       end
 
       def self.parse_chart(contents, options: {})
-        chart = YAML.safe_load(contents, permitted_classes: [Time])
-        dependencies = (chart["dependencies"] || []).filter_map do |entry|
-          next if entry["name"].to_s.empty?
+        chart = load_chart(contents)
+        raise ArgumentError, "Expected a Helm chart mapping" unless chart.is_a?(Hash)
+
+        entries = chart.fetch("dependencies", [])
+        raise ArgumentError, "Expected a Helm dependency list" unless entries.is_a?(Array)
+
+        dependencies = entries.map do |entry|
+          unless entry.is_a?(Hash) && entry["name"].is_a?(String) && !entry["name"].strip.empty?
+            raise ArgumentError, "Expected a named Helm dependency"
+          end
+
+          unless entry["repository"].nil? || entry["repository"].is_a?(String)
+            raise ArgumentError, "Expected a Helm repository string"
+          end
+          version = entry["version"]
+          unless version.nil? || version.is_a?(String) || version.is_a?(Numeric) || version.is_a?(Date)
+            raise ArgumentError, "Expected a Helm version scalar"
+          end
+          repository = entry["repository"].to_s.strip
 
           Dependency.new(
             platform: platform_name,
-            name: package_name(entry),
-            requirement: entry["version"]&.to_s,
+            name: package_name(entry, repository),
+            requirement: version&.to_s,
             type: "runtime",
-            local: entry["repository"].to_s.start_with?("file://"),
+            local: repository.empty? || repository.start_with?("file://"),
             source: options[:filename]
           )
         end

@@ -18,10 +18,9 @@ module Bibliothecary
           returns.append(RelatedFilesInfo.new([file_info]))
         end
 
-        file_infos_by_directory_by_package_manager = groupable.group_by(&:package_manager)
-
-        file_infos_by_directory_by_package_manager.each_value do |file_infos_in_directory_for_package_manager|
-          returns.append(RelatedFilesInfo.new(file_infos_in_directory_for_package_manager))
+        groups = groupable.group_by { |info| info.package_manager.related_file_group(info) }
+        groups.each_value do |group|
+          returns.append(RelatedFilesInfo.new(group))
         end
       end
 

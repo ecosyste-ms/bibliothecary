@@ -35,6 +35,60 @@ describe "helm discovery and parsing" do
     expect(deps.map(&:name)).to eq(%w[cert-manager/cert-manager tools/agent postgresql bundled])
   end
 
+  it "keeps modern and legacy pairs separate in the same directory" do
+    files = %w[Chart.yaml Chart.lock legacy/requirements.yaml legacy/requirements.lock].to_h do |path|
+      ["app/#{File.basename(path)}", File.read(fixture_path("git-pkgs/helm/#{path}"))]
+    end
+    pairs = [["app/Chart.yaml", "app/Chart.lock"], ["app/requirements.yaml", "app/requirements.lock"]]
+    inputs = files.map { |path, contents| { file_path: path, contents: contents } }
+    groups = Bibliothecary.find_manifests_from_contents(inputs).select { |group| group.platform == "helm" }
+    expect(groups.map { |group| group.manifests + group.lockfiles }).to match_array(pairs)
+    results = Bibliothecary.analyse_entries(files.map { |path, contents| [path, -> { contents }] })
+    expect(results.map { |m| [m[:path], *m[:related_paths]] }).to match_array(pairs + pairs.map(&:reverse))
+  end
+
+  it "reports malformed declarations instead of returning an empty inventory" do
+    invalid = [
+      "false", "{}", "[foo]", "[{name: null}]", "[{name: '  '}]", "[{name: [bad]}]",
+      "[{name: api, version: [bad]}]", "[{name: api, repository: {}}]"
+    ]
+    invalid.each do |value|
+      result = Bibliothecary.analyse_file("Chart.yaml", "dependencies: #{value}").first
+      expect(result).to include(success: false, dependencies: nil)
+    end
+    result = Bibliothecary.analyse_file("requirements.lock", "dependencies: [{name: ''}]").first
+    expect(result).to include(success: false, dependencies: nil)
+    ["name: app", "dependencies: []"].each do |yaml|
+      expect(Bibliothecary.analyse_file("Chart.yaml", yaml).first).to include(success: true, dependencies: [])
+    end
+  end
+
+  it "reads date metadata and anchored versions in charts and legacy requirements" do
+    yaml = <<~YAML
+      created: 2026-12-28
+      appVersion: &version 1.2.3
+      dependencies:
+        - name: api
+          version: *version
+    YAML
+    %w[Chart.yaml requirements.yaml].each do |path|
+      result = Bibliothecary.analyse_file(path, yaml).first
+      expect(result[:dependencies].first.requirement).to eq("1.2.3")
+    end
+  end
+
+  it "marks bundled charts as local and leaves repository aliases external" do
+    yaml = <<~YAML
+      dependencies:
+        - {name: bundled}
+        - {name: empty, repository: ""}
+        - {name: blank, repository: "  "}
+        - {name: remote, repository: "@internal"}
+    YAML
+    deps = Bibliothecary.analyse_file("Chart.yaml", yaml).first[:dependencies]
+    expect(deps.select(&:local).map(&:name)).to eq(%w[bundled empty blank])
+  end
+
   it "skips unrelated requirements files" do
     expect(Bibliothecary.analyse_file("requirements.lock", "requests==2.32.0")).to be_empty
     expect(Bibliothecary.analyse_file("requirements.yaml", "dependencies: [python]")).to be_empty

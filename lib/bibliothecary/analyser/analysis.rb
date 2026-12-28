@@ -90,8 +90,9 @@ module Bibliothecary
         relate_to_kind = first_matching_mapping_details(info)
           .fetch(:related_to, %w[manifest lockfile].reject { |k| k == kind })
 
+        group = related_file_group(info)
         infos
-          .reject { |i| i == info }
+          .select { |i| i != info && related_file_group(i) == group }
           .select { |i| relate_to_kind.include?(determine_kind_from_info(i)) }
           .select(&method(:determine_can_have_lockfile_from_info))
           .map(&:relative_path)
