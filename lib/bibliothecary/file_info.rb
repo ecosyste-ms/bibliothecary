@@ -24,7 +24,18 @@ module Bibliothecary
     # the contents can be nil and lazy-loaded; we allow
     # contents to be passed in here to allow pulling them
     # from somewhere other than the disk.
-    def initialize(folder_path, full_path, contents = nil)
+    def initialize(folder_path, full_path, contents = nil, relative_path: nil)
+      @contents = contents
+      @package_manager = nil
+      @mapping_cache = {}
+
+      if relative_path
+        @folder_path = folder_path
+        @relative_path = relative_path
+        @full_path = full_path
+        return
+      end
+
       # Note that cleanpath does NOT touch the filesystem,
       # leaving the lazy-load of file contents as the only
       # time we touch the filesystem.
@@ -42,11 +53,6 @@ module Bibliothecary
         @folder_path = folder_pathname.cleanpath.to_path
         @relative_path = full_pathname.relative_path_from(folder_pathname).cleanpath.to_path
       end
-
-      @contents = contents
-
-      @package_manager = nil
-      @mapping_cache = {}
     end
 
     def groupable?
