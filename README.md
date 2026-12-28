@@ -257,6 +257,9 @@ The `integrity` field is populated for lockfiles that include per-dependency has
 - Packagist
   - composer.json
   - composer.lock
+- pre-commit
+  - .pre-commit-config.yaml
+  - prek.toml
 - Pub
   - pubspec.yaml
   - pubspec.lock
