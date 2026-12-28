@@ -8,7 +8,7 @@ module Bibliothecary
       WORKFLOW_REGEX = /^\.github\/workflows\/.*.y(a)?ml/
 
       def self.file_patterns
-        ["action.yml", "action.yaml", ".github/workflows/*.yml", ".github/workflows/*.yaml"]
+        ["action.yml", "action.yaml", ".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/workflows/actions.lock"]
       end
 
       def self.mapping
@@ -20,10 +20,35 @@ module Bibliothecary
           },
           lambda { |p| WORKFLOW_REGEX.match(p) } => {
             kind: 'manifest',
-            parser: :parse_workflow,
-            can_have_lockfile: false
+            parser: :parse_workflow
+          },
+          match_filename(".github/workflows/actions.lock") => {
+            kind: 'lockfile',
+            parser: :parse_lock
           },
         }
+      end
+
+      def self.parse_lock(file_contents, options: {})
+        lock = YAML.safe_load(file_contents)
+        pins = lock["workflows"]&.values&.flatten(1)&.to_h { |pin| [pin, true] }
+        deps = lock.fetch("dependencies", {}).filter_map do |key, action|
+          next unless key.is_a?(String) && action.is_a?(Hash)
+
+          name, ref = key.split("@", 2)
+          next if name.to_s.empty? || ref.to_s.empty?
+
+          version = if lock["version"] == "v0.0.1"
+                      action["tag"] || action["branch"] || ref.delete_suffix(":" + action["commit"].to_s)
+                    else
+                      action["ref"] || ref
+                    end
+          Dependency.new(
+            name: name, requirement: version, type: "composite", platform: platform_name,
+            integrity: action["commit"], direct: pins&.key?(key), source: options[:filename]
+          )
+        end
+        ParserResult.new(dependencies: deps)
       end
 
       def self.parse_manifest(file_contents, options: {})

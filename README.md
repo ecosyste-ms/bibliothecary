@@ -91,6 +91,7 @@ The `integrity` field is populated for lockfiles that include per-dependency has
 | yarn.lock (v2+) | npm | `sha512-...` |
 | bun.lock | npm | `sha512-...` |
 | deno.lock | deno | `sha512-...` |
+| actions.lock | actions | `sha1-...` |
 | go.sum | go | `h1:...` |
 | Gemfile.lock | rubygems | `sha256=...` |
 | poetry.lock | pypi | `sha256:...` |
@@ -111,6 +112,7 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - action.yaml
   - .github/workflows/\*.yml
   - .github/workflows/\*.yaml
+  - .github/workflows/actions.lock
 - Alpm
   - PKGBUILD
 - Anaconda
