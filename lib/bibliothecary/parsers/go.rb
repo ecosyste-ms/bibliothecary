@@ -153,6 +153,7 @@ module Bibliothecary
 
       def self.parse_go_mod(file_contents, options: {})
         categorized_deps = parse_go_mod_categorized_deps(file_contents, options.fetch(:filename, nil))
+        replacements_by_name = categorized_deps["replace"].group_by(&:original_name)
 
         dependencies = categorized_deps["require"]
           .map do |dep|
@@ -162,10 +163,9 @@ module Bibliothecary
             # NOTE: The "replace" directive doesn't actually change the version reported from Go (e.g. "go mod graph"), it only changes
             # the *source code*. So by replacing the deps here, we're giving more honest results than you'd get when asking go
             # about the versions used.
-            replacements = categorized_deps["replace"]
-              .select do |replacement_dep|
-                replacement_dep.original_name == dep.name
-              end
+            replacements = replacements_by_name[dep.name]
+            next dep unless replacements
+
             replaced_dep = replacements.find { |replacement_dep| replacement_dep.original_requirement == dep.requirement } ||
                            replacements.find { |replacement_dep| replacement_dep.original_requirement.nil? || replacement_dep.original_requirement == "*" }
 
