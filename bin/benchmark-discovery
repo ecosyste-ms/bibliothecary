@@ -1,0 +1,59 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require "bibliothecary"
+require "fileutils"
+require "tmpdir"
+
+def measure(label, expected)
+  yield
+  samples = 5.times.map do
+    GC.start
+    before = GC.stat(:total_allocated_objects)
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    matches = yield
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+    allocated = GC.stat(:total_allocated_objects) - before
+    raise "#{label} returned #{matches} matches, expected #{expected}" unless matches == expected
+
+    [elapsed * 1000, allocated]
+  end
+  times, allocations = samples.transpose
+  printf "%-24s %10.2f %14d %10d\n", label, times.sort[2], allocations.sort[2], expected
+end
+
+size = Integer(ARGV.fetch(0, "10000"))
+abort "Usage: bin/benchmark-discovery [file count >= 100]" if size < 100
+
+extensions = %w[js rb go ts py md json yaml]
+sources = Array.new(size) { |i| "src/file#{i}.#{extensions[i % extensions.size]}" }
+files = {
+  "package.json" => "{}",
+  "package-lock.json" => '{"lockfileVersion":3,"packages":{}}',
+  "requirements/dev.txt" => "requests==2.32.0",
+  ".github/workflows/build.yml" => "jobs: {}",
+}
+paths = sources.dup
+manifests = {}
+(size / 100).times do |i|
+  name = files.keys[i % files.size]
+  path = name.start_with?(".github/") ? ".github/workflows/build#{i}.yml" : "app#{i / files.size}/#{name}"
+  paths[i * 100] = path
+  manifests[path] = files.fetch(name)
+end
+
+puts "#{size} files, median of five warm runs"
+printf "%-24s %10s %14s %10s\n", "Workload", "ms", "Allocations", "Matches"
+measure("Unmatched paths", 0) { Bibliothecary.load_file_info_list_from_paths(sources).count(&:package_manager) }
+measure("Mixed paths", manifests.size) { Bibliothecary.load_file_info_list_from_paths(paths).count(&:package_manager) }
+
+Dir.mktmpdir do |root|
+  paths.each do |path|
+    file = File.join(root, path)
+    FileUtils.mkdir_p(File.dirname(file))
+    File.write(file, manifests.fetch(path, ""))
+  end
+  measure("Directory discovery", manifests.size) { Bibliothecary.load_file_info_list(root).count(&:package_manager) }
+  measure("Directory analysis", manifests.size) { Bibliothecary.analyse(root).count { |result| result[:success] } }
+end
