@@ -191,6 +191,11 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - cabal.project.freeze
 - Haxelib
   - haxelib.json
+- Helm
+  - Chart.yaml
+  - Chart.lock
+  - requirements.yaml
+  - requirements.lock
 - Hex
   - mix.exs
   - mix.lock

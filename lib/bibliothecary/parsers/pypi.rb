@@ -27,7 +27,8 @@ module Bibliothecary
       def self.file_patterns
         [
           "setup.py", "requirements*.txt", "requirements*.pip", "requirements*.in",
-          "requirements.frozen", "Pipfile", "Pipfile.lock", "pyproject.toml",
+          "requirements.frozen", "requirements.lock", "requirements.yaml",
+          "Pipfile", "Pipfile.lock", "pyproject.toml",
           "poetry.lock", "uv.lock", "pylock.toml", "pdm.lock",
           "pip-resolved-dependencies.txt", "pip-dependency-graph.json"
         ]
