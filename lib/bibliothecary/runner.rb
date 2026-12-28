@@ -13,9 +13,7 @@ module Bibliothecary
     end
 
     def analyse(path, ignore_unparseable_files: true)
-      info_list = load_file_info_list(path)
-
-      info_list = info_list.reject { |info| info.package_manager.nil? } if ignore_unparseable_files
+      info_list = load_file_info_list(path, ignore_unparseable_files: ignore_unparseable_files)
 
       # Each package manager needs to see its entire list so it can
       # associate related manifests and lockfiles for example.
@@ -194,7 +192,7 @@ module Bibliothecary
       file_list
     end
 
-    def load_file_info_list(path)
+    def load_file_info_list(path, ignore_unparseable_files: false)
       file_list = []
 
       Find.find(path) do |subpath|
@@ -208,7 +206,7 @@ module Bibliothecary
         next unless FileTest.file?(subpath)
         next if ignored_files.include?(info.relative_path)
 
-        add_matching_package_managers_for_file_to_list(file_list, info)
+        add_matching_package_managers_for_file_to_list(file_list, info, ignore_unparseable_files: ignore_unparseable_files)
       end
 
       file_list
@@ -218,7 +216,7 @@ module Bibliothecary
     #
     # @return [Array<Bibliothecary::RelatedFilesInfo>]
     def find_manifests(path)
-      RelatedFilesInfo.create_from_file_infos(load_file_info_list(path).reject { |info| info.package_manager.nil? })
+      RelatedFilesInfo.create_from_file_infos(load_file_info_list(path, ignore_unparseable_files: true))
     end
 
     def find_manifests_from_paths(paths)
@@ -302,8 +300,10 @@ module Bibliothecary
     # Get the list of all package managers that apply to the file provided
     # as file_info, and, for each one, duplicate file_info and fill in
     # the appropriate package manager.
-    def add_matching_package_managers_for_file_to_list(file_list, file_info)
+    def add_matching_package_managers_for_file_to_list(file_list, file_info, ignore_unparseable_files: false)
       applicable_package_managers(file_info).each do |package_manager|
+        next if ignore_unparseable_files && package_manager.nil?
+
         new_file_info = file_info.dup
         new_file_info.package_manager = package_manager
 
