@@ -2,6 +2,7 @@
 
 require "json"
 require "set"
+require_relative "npm/pnpm_reader"
 
 module Bibliothecary
   module Parsers
@@ -52,7 +53,6 @@ module Bibliothecary
           },
         }
       end
-
 
       def self.parse_package_lock(file_contents, options: {})
         manifest = JSON.parse(file_contents)
@@ -423,7 +423,7 @@ module Bibliothecary
       end
 
       def self.parse_pnpm_lock(contents, options: {})
-        parsed = YAML.load(contents)
+        parsed = PnpmReader.load(contents)
         lockfile_version = parsed["lockfileVersion"].to_i
 
         dependencies = case lockfile_version
