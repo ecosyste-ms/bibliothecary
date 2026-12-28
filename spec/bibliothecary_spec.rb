@@ -553,6 +553,18 @@ describe Bibliothecary do
     Bibliothecary.reset
   end
 
+  it "keeps unmatched files in file lists and optional error results" do
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "index.js"), "export default 1")
+      File.write(File.join(root, "package.json"), "{}")
+
+      expect(described_class.load_file_info_list(root).map(&:relative_path)).to eq(%w[index.js package.json])
+      expect(described_class.analyse(root).map { |result| result[:path] }).to eq(["package.json"])
+      results = described_class.analyse(root, ignore_unparseable_files: false)
+      expect(results.last).to include(path: "index.js", platform: "unknown", success: false)
+    end
+  end
+
   it "does not include directories in file list" do
     files = Bibliothecary.load_file_list(".")
     expect(files.select { |item| FileTest.directory?(item) }).to eq []
