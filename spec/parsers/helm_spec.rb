@@ -7,12 +7,32 @@ describe "helm discovery and parsing" do
     results = Bibliothecary.analyse(fixture_path("git-pkgs/helm"))
     chart = results.find { |m| m[:path] == "Chart.yaml" }
     expect(chart).to include(platform: "helm", project_name: "example-chart", related_paths: ["Chart.lock"])
-    expect(chart[:dependencies].first.name).to eq("postgresql")
+    expect(chart[:dependencies].map(&:name)).to eq(%w[
+      bitnami/postgresql bitnami/redis metrics-server common local-chart plugin-chart
+    ])
+    expect(results.find { |m| m[:path] == "Chart.lock" }[:dependencies].map(&:name)).to eq(chart[:dependencies].map(&:name))
     expect(chart[:dependencies].first.requirement).to eq("~12.1.9")
     expect(chart[:dependencies].select(&:local).map(&:name)).to eq(["local-chart"])
     lock = results.find { |m| m[:path] == "legacy/requirements.lock" }
     expect(lock[:related_paths]).to eq(["legacy/requirements.yaml"])
+    expect(lock[:dependencies].first.name).to eq("bitnami/postgresql")
     expect(lock[:dependencies].first.requirement).to eq("12.1.15")
+  end
+
+  it "uses explicit Artifact Hub names and avoids guessing namespaces from URL paths" do
+    yaml = <<~YAML
+      dependencies:
+        - name: cert-manager
+          repository: https://charts.jetstack.io/
+        - name: agent
+          repository: https://example.org/charts
+          artifacthub_repository_name: tools
+        - name: postgresql
+          repository: https://private.example.org/bitnami
+        - name: bundled
+    YAML
+    deps = Bibliothecary.analyse_file("Chart.yaml", yaml).first[:dependencies]
+    expect(deps.map(&:name)).to eq(%w[cert-manager/cert-manager tools/agent postgresql bundled])
   end
 
   it "skips unrelated requirements files" do

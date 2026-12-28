@@ -8,6 +8,27 @@ module Bibliothecary
     class Helm
       include Bibliothecary::Analyser
 
+      # Artifact Hub repository names can differ from the host, path and local Helm alias.
+      REPOSITORIES = {
+        "https://argoproj.github.io/argo-helm" => "argo",
+        "https://charts.bitnami.com/bitnami" => "bitnami",
+        "oci://registry-1.docker.io/bitnamicharts" => "bitnami",
+        "https://charts.jetstack.io" => "cert-manager",
+        "https://grafana.github.io/helm-charts" => "grafana",
+        "https://kubernetes.github.io/ingress-nginx" => "ingress-nginx",
+        "https://prometheus-community.github.io/helm-charts" => "prometheus-community",
+      }.freeze
+
+      def self.package_name(entry)
+        name = entry["name"]
+        repository = entry["repository"].to_s
+        return name if repository.start_with?("file://") || name.to_s.include?("/")
+
+        namespace = entry["artifacthub_repository_name"]
+        namespace = REPOSITORIES[repository.delete_suffix("/")] unless namespace.is_a?(String) && namespace.match?(/\A[\w.-]+\z/)
+        namespace ? "#{namespace}/#{name}" : name
+      end
+
       def self.file_patterns
         %w[Chart.yaml Chart.lock requirements.yaml requirements.lock]
       end
@@ -38,7 +59,7 @@ module Bibliothecary
 
           Dependency.new(
             platform: platform_name,
-            name: entry["name"],
+            name: package_name(entry),
             requirement: entry["version"]&.to_s,
             type: "runtime",
             local: entry["repository"].to_s.start_with?("file://"),
