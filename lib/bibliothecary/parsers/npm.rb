@@ -78,39 +78,34 @@ module Bibliothecary
       end
 
       def self.parse_package_lock_v2(manifest, source = nil)
-        # "packages" is a flat object where each key is the installed location of the dep, e.g. node_modules/foo/node_modules/bar.
-        manifest
-          .fetch("packages")
-          # there are a couple of scenarios where a package's name won't start with node_modules
-          #   1. name == "", this is the lockfile's package itself
-          #   2. when a package is a local path dependency, it will appear in package-lock.json twice.
-          #      * One occurrence has the node_modules/ prefix in the name (which we keep)
-          #      * The other occurrence's name is the path to the local dependency (which has less information, and is duplicative, so we discard)
-          .select { |name, _dep| name.start_with?("node_modules") }
-          .map do |name, dep|
-            # check if the name property is available and differs from the node modules location
-            # this indicates that the package has been aliased
-            node_module_name = name.split("node_modules/").last
-            name_property = dep["name"]
-            if !name_property.nil? && node_module_name != name_property
-              name = name_property
-              original_name = node_module_name
-            else
-              name = node_module_name
-            end
+        dependencies = []
+        separator = "node_modules/"
+        manifest.fetch("packages").each do |path, dep|
+          # Skip the project root and local paths duplicated by their node_modules links.
+          next unless path.start_with?("node_modules")
 
-            Dependency.new(
-              name: name,
-              original_name: original_name,
-              requirement: dep["version"],
-              original_requirement: original_name.nil? ? nil : dep["version"],
-              type: dep.fetch("dev", false) || dep.fetch("devOptional", false) ? "development" : "runtime",
-              local: dep.fetch("link", false),
-              source: source,
-              platform: platform_name,
-              integrity: dep["integrity"]
-            )
-          end
+          offset = path.rindex(separator)
+          installed_name = if offset && !path.end_with?(separator)
+                             path[(offset + separator.length)..]
+                           else
+                             path.split(separator).last
+                           end
+          name = dep["name"].nil? ? installed_name : dep["name"]
+          original_name = name == installed_name ? nil : installed_name
+
+          dependencies << Dependency.new(
+            name: name,
+            original_name: original_name,
+            requirement: dep["version"],
+            original_requirement: original_name.nil? ? nil : dep["version"],
+            type: dep.fetch("dev", false) || dep.fetch("devOptional", false) ? "development" : "runtime",
+            local: dep.fetch("link", false),
+            source: source,
+            platform: platform_name,
+            integrity: dep["integrity"]
+          )
+        end
+        dependencies
       end
 
       def self.parse_package_lock_deps_recursively(dependencies, source = nil, depth = 1)

@@ -446,6 +446,21 @@ describe Bibliothecary::Parsers::NPM do
                                                                                                          })
   end
 
+  it "keeps the innermost scoped install name when a nested package is aliased" do
+    lock = {
+      lockfileVersion: 3,
+      packages: {
+        "node_modules/parent/node_modules/@scope/alias" => { name: "actual", version: "1.2.3" },
+        "node_modules/parent/node_modules/@scope/plain" => { version: "2.0.0" },
+      },
+    }
+
+    deps = Bibliothecary.analyse_file("package-lock.json", JSON.generate(lock)).first[:dependencies]
+    expect(deps.map { |dep| [dep.name, dep.original_name] }).to eq([
+      ["actual", "@scope/alias"], ["@scope/plain", nil],
+    ])
+  end
+
   it "parses dependencies from package-lock.json" do
     result = described_class.analyse_contents("package-lock.json", load_fixture("package-lock.json"))
 
