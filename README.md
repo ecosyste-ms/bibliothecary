@@ -117,6 +117,8 @@ The `integrity` field is populated for lockfiles that include per-dependency has
   - environment.yaml
 - Apk
   - APKBUILD
+- asdf
+  - .tool-versions
 - Bazel
   - MODULE.bazel
 - BentoML
