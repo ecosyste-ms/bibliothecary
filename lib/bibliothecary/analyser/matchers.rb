@@ -4,23 +4,23 @@ module Bibliothecary
   module Analyser
     module Matchers
       def match_filename(filename, case_insensitive: false)
-        if case_insensitive
-          ->(path) { path.downcase == filename.downcase || path.downcase.end_with?("/#{filename.downcase}") }
-        else
-          ->(path) { path == filename || path.end_with?("/#{filename}") }
+        filename = filename.downcase if case_insensitive
+        suffix = "/#{filename}"
+        lambda do |path|
+          path = path.downcase if case_insensitive
+          path == filename || path.end_with?(suffix)
         end
       end
 
       def match_filenames(*filenames)
-        lambda do |path|
-          filenames.any? { |f| path == f } ||
-            filenames.any? { |f| path.end_with?("/#{f}") }
-        end
+        suffixes = filenames.map { |name| "/#{name}" }
+        ->(path) { filenames.include?(path) || path.end_with?(*suffixes) }
       end
 
       def match_extension(filename, case_insensitive: false)
         if case_insensitive
-          ->(path) { path.downcase.end_with?(filename.downcase) }
+          filename = filename.downcase
+          ->(path) { path.downcase.end_with?(filename) }
         else
           ->(path) { path.end_with?(filename) }
         end
@@ -56,9 +56,10 @@ module Bibliothecary
       # The cache is stored on the FileInfo object to avoid repeated lookups.
       def first_matching_mapping_details(info)
         info.cached_mapping_details(self) do
-          mapping
-            .find { |matcher, details| mapping_entry_match?(matcher, details, info) }
-            &.last || {}
+          @mapping_entries ||= mapping.to_a
+          entry = @mapping_entries.find { |matcher, details| mapping_entry_match?(matcher, details, info) }
+          # Keep mutable details local to this file.
+          entry ? entry.last.transform_values { |value| value.frozen? ? value : value.dup } : {}
         end
       end
     end
