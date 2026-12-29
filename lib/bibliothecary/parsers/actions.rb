@@ -8,6 +8,11 @@ module Bibliothecary
 
       WORKFLOW_REGEX = %r{\A\.github/workflows/[^/]+\.ya?ml\z}
       MAX_ALIAS_NODES = 100_000
+      WORKFLOW_YAML_OPTIONS = if YAML.method(:safe_load).parameters.include?([:key, :parse_symbols])
+        { permitted_classes: [Date, Time], parse_symbols: false }
+      else
+        { permitted_classes: [Date, Time] }
+      end.freeze
 
       def self.file_patterns
         ["action.yml", "action.yaml", ".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/workflows/actions.lock"]
@@ -93,11 +98,11 @@ module Bibliothecary
       end
 
       def self.load_workflow(contents)
-        YAML.safe_load(contents, permitted_classes: [Date, Time], fallback: :empty)
+        YAML.safe_load(contents, **WORKFLOW_YAML_OPTIONS, fallback: :empty)
       rescue Psych::AliasesNotEnabled
         # Bound repeated work before walking aliased steps and services.
         expanded_size(Psych.parse(contents), {})
-        YAML.safe_load(contents, permitted_classes: [Date, Time], aliases: true)
+        YAML.safe_load(contents, **WORKFLOW_YAML_OPTIONS, aliases: true)
       end
 
       def self.expanded_size(node, anchors)
@@ -119,6 +124,8 @@ module Bibliothecary
         jobs = yaml.fetch("jobs", [])
         jobs.values.flat_map do |job|
           services = job.fetch("services", [])
+          next [] if services.is_a?(String) && services.match?(/\A\s*\$\{\{.*\}\}\s*\z/m)
+
           services.map do |name,service|
             case service
             when Hash

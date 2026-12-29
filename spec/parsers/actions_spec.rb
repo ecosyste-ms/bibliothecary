@@ -114,6 +114,60 @@ describe Bibliothecary::Parsers::Actions do
     Bibliothecary.analyse_entries([[path, -> { contents }]]).fetch(0)
   end
 
+  context 'when Psych supports parse_symbols', if: YAML.method(:safe_load).parameters.include?([:key, :parse_symbols]) do
+    it 'reads colon-prefixed workflow values' do
+      result = workflow_result(<<~YAML)
+        on: push
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            env:
+              LISTEN: :8080
+            steps:
+              - uses: actions/checkout@v4
+      YAML
+      expect(result[:dependencies].map(&:name)).to eq(['actions/checkout'])
+    end
+
+    it 'reads colon-prefixed values when resolving aliases' do
+      result = workflow_result(<<~YAML)
+        on: push
+        env:
+          LISTEN: &port :8080
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            env:
+              HTTP_ADDR: *port
+            steps:
+              - uses: actions/checkout@v4
+      YAML
+      expect(result[:dependencies].map(&:name)).to eq(['actions/checkout'])
+    end
+  end
+
+  it 'keeps steps and static services when another service map is dynamic' do
+    result = workflow_result(<<~YAML)
+      on: push
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          services: ${{ fromJSON(vars.SERVICES) }}
+          steps:
+            - uses: actions/checkout@v4
+        build:
+          runs-on: ubuntu-latest
+          services:
+            cache:
+              image: redis:7
+          steps:
+            - run: echo build
+    YAML
+    expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to contain_exactly(
+      ['actions/checkout', 'v4'], ['redis', '7']
+    )
+  end
+
   it 'reads aliased steps and services alongside timestamp values' do
     result = workflow_result(<<~YAML)
       on: push
