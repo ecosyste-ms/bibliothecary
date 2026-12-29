@@ -110,7 +110,8 @@ module Bibliothecary
         size = 1 + Array(node.children).sum { |child| expanded_size(child, anchors) }
         raise Psych::BadAlias, 'Workflow alias expansion too large' if size > MAX_ALIAS_NODES
 
-        anchors[anchor] = size if anchor
+        # A nested node may have rebound this anchor while we counted its children.
+        anchors[anchor] ||= size if anchor
         size
       end
 

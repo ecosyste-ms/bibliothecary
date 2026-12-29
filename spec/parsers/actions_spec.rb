@@ -139,6 +139,26 @@ describe Bibliothecary::Parsers::Actions do
     )
   end
 
+  it 'counts aliases against the most recently declared nested anchor' do
+    stub_const('Bibliothecary::Parsers::Actions::MAX_ALIAS_NODES', 40)
+    result = workflow_result(<<~YAML)
+      on: push
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          env: &config
+            MODE: &config test
+            FIRST: one
+            SECOND: two
+          steps:
+            - uses: actions/checkout@v4
+              with:
+                ref: *config
+                path: *config
+    YAML
+    expect(result[:dependencies].map(&:name)).to eq(['actions/checkout'])
+  end
+
   it 'rejects recursive and excessively expanded aliases' do
     recursive = "env: &env [*env]\njobs: {}"
     repeated = "jobs: {}\na: &a [1,2,3,4,5,6,7,8,9,10]\n"
