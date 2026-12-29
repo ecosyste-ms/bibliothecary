@@ -110,13 +110,74 @@ describe Bibliothecary::Parsers::Actions do
     ])
   end
 
+  def workflow_result(contents, path = '.github/workflows/ci.yml')
+    Bibliothecary.analyse_entries([[path, -> { contents }]]).fetch(0)
+  end
+
+  it 'reads aliased steps and services alongside timestamp values' do
+    result = workflow_result(<<~YAML)
+      on: push
+      env:
+        START: 2025-04-01T00:00:00Z
+        DAY: 2025-04-01
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+          steps: &steps
+            - uses: actions/checkout@v4
+          services:
+            db: &db
+              image: postgres:16
+        test:
+          runs-on: ubuntu-latest
+          steps: *steps
+          services:
+            db: *db
+    YAML
+    expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to include(
+      ['actions/checkout', 'v4'], ['postgres', '16']
+    )
+  end
+
+  it 'rejects recursive and excessively expanded aliases' do
+    recursive = "env: &env [*env]\njobs: {}"
+    repeated = "jobs: {}\na: &a [1,2,3,4,5,6,7,8,9,10]\n"
+    %w[a b c d e f].each_cons(2) do |prev, name|
+      repeated << "#{name}: &#{name} [#{(["*#{prev}"] * 10).join(', ')}]\n"
+    end
+    [recursive, repeated].each do |yaml|
+      expect(workflow_result(yaml)).to include(success: false)
+    end
+  end
+
+  it 'parses action.yml in the workflow directory as a workflow' do
+    result = workflow_result(<<~YAML, '.github/workflows/action.yml')
+      on: push
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+    YAML
+    expect(result[:dependencies].map(&:name)).to eq(['actions/checkout'])
+  end
+
+  it 'returns no dependencies for a commented out workflow' do
+    expect(workflow_result("# on: push\n")).to include(success: true, dependencies: [])
+  end
+
+  it 'skips nested configuration and disabled workflows' do
+    paths = %w[config/labels.yml ci.yml.disabled build.yaml.bak]
+    entries = paths.map { |path| [".github/workflows/#{path}", -> { "jobs: {}" }] }
+    expect(Bibliothecary.analyse_entries(entries)).to be_empty
+  end
+
   it 'matches valid manifest filepaths' do
     expect(described_class.match?('action.yml')).to be_truthy
     expect(described_class.match?('action.yaml')).to be_truthy
 
     expect(described_class.match?('.github/workflows/ci.yml')).to be_truthy
     expect(described_class.match?('.github/workflows/build.yaml')).to be_truthy
-    expect(described_class.match?('.github/workflows/test/build.yaml')).to be_truthy
   end
 
   it "doesn't match invalid manifest filepaths" do

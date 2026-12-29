@@ -1,11 +1,13 @@
 require 'yaml'
+require 'date'
 
 module Bibliothecary
   module Parsers
     class Actions
       include Bibliothecary::Analyser
 
-      WORKFLOW_REGEX = /^\.github\/workflows\/.*.y(a)?ml/
+      WORKFLOW_REGEX = %r{\A\.github/workflows/[^/]+\.ya?ml\z}
+      MAX_ALIAS_NODES = 100_000
 
       def self.file_patterns
         ["action.yml", "action.yaml", ".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/workflows/actions.lock"]
@@ -13,14 +15,14 @@ module Bibliothecary
 
       def self.mapping
         {
+          lambda { |p| WORKFLOW_REGEX.match?(p) } => {
+            kind: 'manifest',
+            parser: :parse_workflow
+          },
           match_filenames("action.yml","action.yaml") => {
             kind: 'manifest',
             parser: :parse_manifest,
             can_have_lockfile: false
-          },
-          lambda { |p| WORKFLOW_REGEX.match(p) } => {
-            kind: 'manifest',
-            parser: :parse_workflow
           },
           match_filename(".github/workflows/actions.lock") => {
             kind: 'lockfile',
@@ -79,7 +81,8 @@ module Bibliothecary
 
       def self.parse_workflow(file_contents, options: {})
         source = options.fetch(:filename, '.github/workflows/workflow.yml')
-        yaml = YAML.load(file_contents)
+        yaml = load_workflow(file_contents)
+        return Bibliothecary::ParserResult.new(dependencies: []) if yaml == :empty
 
         uses_strings = deep_fetch_uses(yaml).uniq
         deps = uses_strings.map do |use|
@@ -87,6 +90,28 @@ module Bibliothecary
         end + parse_jobs(yaml, source)
 
         Bibliothecary::ParserResult.new(dependencies: deps)
+      end
+
+      def self.load_workflow(contents)
+        YAML.safe_load(contents, permitted_classes: [Date, Time], fallback: :empty)
+      rescue Psych::AliasesNotEnabled
+        # Bound repeated work before walking aliased steps and services.
+        expanded_size(Psych.parse(contents), {})
+        YAML.safe_load(contents, permitted_classes: [Date, Time], aliases: true)
+      end
+
+      def self.expanded_size(node, anchors)
+        if node.alias?
+          return anchors.fetch(node.anchor) { raise Psych::BadAlias, 'Recursive or unknown alias' }
+        end
+
+        anchor = node.anchor if node.respond_to?(:anchor)
+        anchors.delete(anchor) if anchor
+        size = 1 + Array(node.children).sum { |child| expanded_size(child, anchors) }
+        raise Psych::BadAlias, 'Workflow alias expansion too large' if size > MAX_ALIAS_NODES
+
+        anchors[anchor] = size if anchor
+        size
       end
 
       def self.parse_jobs(yaml, source)
