@@ -114,12 +114,49 @@ describe Bibliothecary::Parsers::Actions do
     Bibliothecary.analyse_entries([[path, -> { contents }]]).fetch(0)
   end
 
+  it 'keeps colon-prefixed workflow values as strings' do
+    result = workflow_result(<<~YAML)
+      on: push
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+          env:
+            LISTEN: :8080
+          steps:
+            - uses: actions/checkout@v4
+    YAML
+    expect(result[:dependencies].map(&:name)).to eq(['actions/checkout'])
+  end
+
+  it 'keeps steps and static services when another service map is dynamic' do
+    result = workflow_result(<<~YAML)
+      on: push
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          services: ${{ fromJSON(vars.SERVICES) }}
+          steps:
+            - uses: actions/checkout@v4
+        build:
+          runs-on: ubuntu-latest
+          services:
+            cache:
+              image: redis:7
+          steps:
+            - run: echo build
+    YAML
+    expect(result[:dependencies].map { |d| [d.name, d.requirement] }).to contain_exactly(
+      ['actions/checkout', 'v4'], ['redis', '7']
+    )
+  end
+
   it 'reads aliased steps and services alongside timestamp values' do
     result = workflow_result(<<~YAML)
       on: push
       env:
         START: 2025-04-01T00:00:00Z
         DAY: 2025-04-01
+        LISTEN: :8080
       jobs:
         build:
           runs-on: ubuntu-latest
