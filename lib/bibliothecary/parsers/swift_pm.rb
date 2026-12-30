@@ -8,9 +8,10 @@ module Bibliothecary
       # Matches .Package(url: "...", majorVersion: X, minor: Y)
       # Also matches .package(url: "...", from: "X.Y.Z") (Swift 4+)
       PACKAGE_REGEXP_LEGACY = /\.Package\s*\(\s*url:\s*"([^"]+)"[^)]*majorVersion:\s*(\d+)[^)]*minor:\s*(\d+)/
-      PACKAGE_REGEXP_FROM = /\.package\s*\(\s*(?:name:\s*"[^"]+",\s*)?url:\s*"([^"]+)"[^)]*from:\s*"([^"]+)"/i
-      PACKAGE_REGEXP_EXACT = /\.package\s*\(\s*(?:name:\s*"[^"]+",\s*)?url:\s*"([^"]+)"[^)]*(?:\.exact|exact)\s*\(\s*"([^"]+)"\s*\)/i
-      PACKAGE_REGEXP_RANGE = /\.package\s*\(\s*(?:name:\s*"[^"]+",\s*)?url:\s*"([^"]+)"[^)]*"([^"]+)"\s*(?:\.\.<|\.\.\.)\s*"([^"]+)"/i
+      URL_PACKAGE = /\.package\s*\(\s*(?:name:\s*"[^"]+",\s*)?url:\s*"([^"]+)"\s*,\s*/i
+      PACKAGE_REGEXP_FROM = /#{URL_PACKAGE}(?:\.upToNext(Major|Minor)\s*\(\s*)?from:\s*"(\d+\.\d+\.\d+[^"]*)"/
+      PACKAGE_REGEXP_EXACT = /#{URL_PACKAGE}(?:\.exact\s*\(|exact:)\s*"([^"]+)"/
+      PACKAGE_REGEXP_RANGE = /#{URL_PACKAGE}"([^"]+)"\s*(\.\.<|\.\.\.)\s*"([^"]+)"/
 
       def self.file_patterns
         ["Package.swift", "Package.resolved"]
@@ -55,12 +56,14 @@ module Bibliothecary
         end
 
         # Swift 4+ format: .package(url: "...", from: "X.Y.Z")
-        content.scan(PACKAGE_REGEXP_FROM) do |url, version|
+        content.scan(PACKAGE_REGEXP_FROM) do |url, increment, version|
+          major, minor = version.split(".", 3).map(&:to_i)
+          upper = increment == "Minor" ? "#{major}.#{minor + 1}.0" : "#{major + 1}.0.0"
           name = url.gsub(%r{^https?://}, "").gsub(/\.git$/, "")
           deps << Dependency.new(
             platform: platform_name,
             name: name,
-            requirement: ">= #{version}",
+            requirement: ">= #{version}, < #{upper}",
             type: "runtime",
             source: source
           )
@@ -79,12 +82,13 @@ module Bibliothecary
         end
 
         # Swift 4+ range: .package(url: "...", "1.0.0"..<"2.0.0")
-        content.scan(PACKAGE_REGEXP_RANGE) do |url, lower, upper|
+        content.scan(PACKAGE_REGEXP_RANGE) do |url, lower, operator, upper|
+          bound = operator == "..<" ? "<" : "<="
           name = url.gsub(%r{^https?://}, "").gsub(/\.git$/, "")
           deps << Dependency.new(
             platform: platform_name,
             name: name,
-            requirement: "#{lower} - #{upper}",
+            requirement: ">= #{lower}, #{bound} #{upper}",
             type: "runtime",
             source: source
           )
