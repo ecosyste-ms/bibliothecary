@@ -8,8 +8,9 @@ module Bibliothecary
       # Matches .Package(url: "...", majorVersion: X, minor: Y)
       # Also matches .package(url: "...", from: "X.Y.Z") (Swift 4+)
       PACKAGE_REGEXP_LEGACY = /\.Package\s*\(\s*url:\s*"([^"]+)"[^)]*majorVersion:\s*(\d+)[^)]*minor:\s*(\d+)/
-      URL_PACKAGE = /\.package\s*\(\s*(?:name:\s*"[^"]+",\s*)?url:\s*"([^"]+)"\s*,\s*/i
-      PACKAGE_REGEXP_FROM = /#{URL_PACKAGE}(?:\.upToNext(Major|Minor)\s*\(\s*)?from:\s*"(\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?)"/
+      ARGUMENT_SPACE = %r{\s*(?:/\*(?:[^*]|\*(?!/))*\*/\s*)*}
+      URL_PACKAGE = /\.package\s*\(\s*(?:name:\s*"[^"]+",\s*)?url:\s*"([^"]+)"#{ARGUMENT_SPACE},#{ARGUMENT_SPACE}/i
+      PACKAGE_REGEXP_FROM = /#{URL_PACKAGE}(?:\.upToNext(Major|Minor)\s*\(#{ARGUMENT_SPACE})?from:\s*"(\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?)"/
       PACKAGE_REGEXP_EXACT = /#{URL_PACKAGE}(?:\.exact\s*\(|exact:)\s*"([^"]+)"/
       PACKAGE_REGEXP_RANGE = /#{URL_PACKAGE}"([^"]+)"\s*(\.\.<|\.\.\.)\s*"([^"]+)"/
 

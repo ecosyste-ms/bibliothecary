@@ -60,6 +60,25 @@ describe Bibliothecary::Parsers::SwiftPM do
     })
   end
 
+  it "accepts block comments between Swift package arguments" do
+    manifest = <<~SWIFT
+      let package = Package(name: "Demo", dependencies: [
+        .package(url: "https://example.org/one", /* compatibility */ from: "1.2.3"),
+        .package(url: "https://example.org/two", .upToNextMinor(/* patch only */ from: "2.3.4")),
+        .package(url: "https://example.org/three", /* supported */ "1.0.0"..<"2.0.0"),
+        .package(url: "https://example.org/four" /* pinned */, .exact("1.1.0"))
+      ])
+    SWIFT
+
+    deps = described_class.analyse_contents("Package.swift", manifest)[:dependencies]
+    expect(deps.to_h { |dep| [dep.name, dep.requirement] }).to eq({
+      "example.org/one" => ">= 1.2.3, < 2.0.0",
+      "example.org/two" => ">= 2.3.4, < 2.4.0",
+      "example.org/three" => ">= 1.0.0, < 2.0.0",
+      "example.org/four" => "= 1.1.0",
+    })
+  end
+
   it "parses dependencies from Package.resolved" do
     expect(described_class.analyse_contents("Package.resolved", load_fixture("Package.resolved"))).to eq({
       platform: "swiftpm",
