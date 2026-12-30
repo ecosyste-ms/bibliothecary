@@ -35,8 +35,48 @@ describe Bibliothecary::Parsers::SwiftPM do
     dependencies = described_class.parse_package_swift(package_swift).dependencies
 
     expect(dependencies.map { |dependency| [dependency.name, dependency.requirement] }).to eq([
-      ["github.com/apple/swift-nio", "2.0.0 - 3.0.0"],
+      ["github.com/apple/swift-nio", ">= 2.0.0, < 3.0.0"],
     ])
+  end
+
+  it "keeps upper bounds and exact requirements in Swift package declarations" do
+    manifest = <<~SWIFT
+      let package = Package(name: "Demo", dependencies: [
+        .package(url: "https://example.org/one", from: "0.2.1"),
+        .package(url: "https://example.org/two", .upToNextMinor(from: "2.3.4")),
+        .package(url: "https://example.org/three", "1.2.3"..."2.0.0"),
+        .package(url: "https://example.org/four", exact: "1.1.0"),
+        .package(name: "Five", url: "https://example.org/five", .upToNextMajor(from: "1.0.0-beta.1"))
+      ])
+    SWIFT
+
+    deps = described_class.analyse_contents("Package.swift", manifest)[:dependencies]
+    expect(deps.to_h { |dep| [dep.name, dep.requirement] }).to eq({
+      "example.org/one" => ">= 0.2.1, < 1.0.0",
+      "example.org/two" => ">= 2.3.4, < 2.4.0",
+      "example.org/three" => ">= 1.2.3, <= 2.0.0",
+      "example.org/four" => "= 1.1.0",
+      "example.org/five" => ">= 1.0.0-beta.1, < 2.0.0",
+    })
+  end
+
+  it "accepts block comments between Swift package arguments" do
+    manifest = <<~SWIFT
+      let package = Package(name: "Demo", dependencies: [
+        .package(url: "https://example.org/one", /* compatibility */ from: "1.2.3"),
+        .package(url: "https://example.org/two", .upToNextMinor(/* patch only */ from: "2.3.4")),
+        .package(url: "https://example.org/three", /* supported */ "1.0.0"..<"2.0.0"),
+        .package(url: "https://example.org/four" /* pinned */, .exact("1.1.0"))
+      ])
+    SWIFT
+
+    deps = described_class.analyse_contents("Package.swift", manifest)[:dependencies]
+    expect(deps.to_h { |dep| [dep.name, dep.requirement] }).to eq({
+      "example.org/one" => ">= 1.2.3, < 2.0.0",
+      "example.org/two" => ">= 2.3.4, < 2.4.0",
+      "example.org/three" => ">= 1.0.0, < 2.0.0",
+      "example.org/four" => "= 1.1.0",
+    })
   end
 
   it "parses dependencies from Package.resolved" do
