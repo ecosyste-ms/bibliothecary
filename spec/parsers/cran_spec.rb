@@ -109,6 +109,32 @@ describe Bibliothecary::Parsers::CRAN do
     ])
   end
 
+  it "ends dependency continuations at an unrecognised field boundary" do
+    contents = <<~DESCRIPTION
+      Package: example
+      Imports : methods
+      Malformed header
+          author, email
+      Suggests: testthat
+    DESCRIPTION
+
+    dependencies = Bibliothecary.analyse_file("DESCRIPTION", contents).first.fetch(:dependencies)
+    expect(dependencies.map(&:name)).to eq(%w[methods testthat])
+  end
+
+  it "keeps separate Imports and LinkingTo requirements with hyphenated versions" do
+    contents = <<~DESCRIPTION
+      Package: example
+      Imports: Rcpp (>= 1.0.0)
+      LinkingTo: Rcpp, RcppEigen (>= 0.3.3.3-1)
+    DESCRIPTION
+
+    dependencies = Bibliothecary.analyse_file("DESCRIPTION", contents).first.fetch(:dependencies)
+    expect(dependencies.map { |dep| [dep.name, dep.requirement, dep.type] }).to eq([
+      ["Rcpp", ">= 1.0.0", "imports"], ["Rcpp", "*", "linkingto"], ["RcppEigen", ">= 0.3.3.3-1", "linkingto"],
+    ])
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("DESCRIPTION")).to be_truthy
   end
