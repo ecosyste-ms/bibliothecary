@@ -7,7 +7,7 @@ module Bibliothecary
     class CRAN
       include Bibliothecary::Analyser
 
-      REQUIRE_REGEXP = /([a-zA-Z0-9\-_.]+)\s?\(?([><=\s\d.,]+)?\)?/
+      REQUIRE_REGEXP = /([a-zA-Z0-9\-_.]+)\s?\(?([><=\s\d.,-]+)?\)?/
 
       def self.file_patterns
         ["DESCRIPTION", "renv.lock"]
@@ -34,7 +34,8 @@ module Bibliothecary
         dependencies = parse_deps(fields["Depends"], "depends", source) +
                        parse_deps(fields["Imports"], "imports", source) +
                        parse_deps(fields["Suggests"], "suggests", source) +
-                       parse_deps(fields["Enhances"], "enhances", source)
+                       parse_deps(fields["Enhances"], "enhances", source) +
+                       parse_deps(fields["LinkingTo"], "linkingto", source)
 
         ParserResult.new(dependencies: dependencies)
       end
@@ -44,12 +45,13 @@ module Bibliothecary
         current_field = nil
 
         contents.each_line do |line|
-          if line =~ /^([A-Za-z][A-Za-z0-9-]*):\s*(.*)/
+          if line =~ /\A([^:\s]+)[ \t]*:\s*(.*)/
             current_field = $1
             fields[current_field] = $2.strip
-          elsif line =~ /^\s+(.*)/ && current_field
-            # Continuation line
+          elsif line =~ /\A[ \t]+(.*)/ && current_field
             fields[current_field] += " " + $1.strip
+          else
+            current_field = nil
           end
         end
 
