@@ -78,6 +78,37 @@ describe Bibliothecary::Parsers::CRAN do
                                                                                                 })
   end
 
+  it "keeps author and configuration continuations out of dependency lists" do
+    contents = <<~DESCRIPTION
+      Package: example
+      Imports: methods,
+          stats
+      Authors@R: c(
+          person("Example", "Name", role = "aut"))
+      Suggests: testthat
+      Config/Needs/website:
+          pkgdown, knitr
+    DESCRIPTION
+
+    dependencies = Bibliothecary.analyse_file("DESCRIPTION", contents).first.fetch(:dependencies)
+    expect(dependencies.map { |dep| [dep.name, dep.type] }).to eq([
+      ["methods", "imports"], ["stats", "imports"], ["testthat", "suggests"],
+    ])
+  end
+
+  it "preserves LinkingTo requirements across lines" do
+    contents = <<~DESCRIPTION
+      Package: example
+      LinkingTo: cpp11 (>= 0.2.1),
+          systemfonts (>= 1.3.3)
+    DESCRIPTION
+
+    dependencies = Bibliothecary.analyse_file("DESCRIPTION", contents).first.fetch(:dependencies)
+    expect(dependencies.map { |dep| [dep.name, dep.requirement, dep.type] }).to eq([
+      ["cpp11", ">= 0.2.1", "linkingto"], ["systemfonts", ">= 1.3.3", "linkingto"],
+    ])
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("DESCRIPTION")).to be_truthy
   end
