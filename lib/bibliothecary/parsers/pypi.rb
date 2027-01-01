@@ -407,6 +407,8 @@ module Bibliothecary
             end
 
             deps << result
+          elsif line.match?(/\A[ \t]*[a-zA-Z0-9_.-]+[ \t]+[a-zA-Z0-9_]/)
+            next
           elsif (match = line.tr(" ", "").match(REQUIREMENTS_REGEXP))
             deps << Dependency.new(
               name: match[1],

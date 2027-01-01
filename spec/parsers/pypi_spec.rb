@@ -60,6 +60,24 @@ describe Bibliothecary::Parsers::Pypi do
                                                                                                          })
   end
 
+  it "does not join commands or prose into Python package names" do
+    contents = <<~REQUIREMENTS
+      sudo apt-get update
+      sudo gem install sass
+      Additional information is on the LinuxCNC website
+      numpy >= 1.26
+      requests [security, socks] >= 2 ; python_version > "3"
+      pillow  # image support
+      flask
+    REQUIREMENTS
+
+    results = Bibliothecary.analyse_file("system_requirements.txt", contents)
+    dependencies = results.fetch(0).fetch(:dependencies)
+    expect(dependencies.map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["numpy", ">=1.26"], ["requests", ">=2"], ["pillow", "*"], ["flask", "*"]
+    ])
+  end
+
   it "keeps ~= and != specifiers from requirements.txt" do
     contents = <<~REQUIREMENTS
       urllib3~=1.26.5
