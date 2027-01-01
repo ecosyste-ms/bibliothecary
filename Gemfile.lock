@@ -13,8 +13,7 @@ PATH
       csv
       json (~> 2.8)
       ox (>= 2.8.1)
-      racc
-      tomlrb (~> 2.0)
+      tomlrb (~> 3.0)
 
 GEM
   remote: https://rubygems.org/
@@ -48,7 +47,6 @@ GEM
       method_source (~> 1.0)
       reline (>= 0.6.0)
     public_suffix (7.0.2)
-    racc (1.8.1)
     rake (13.3.1)
     reline (0.6.3)
       io-console (~> 0.5)
@@ -76,7 +74,7 @@ GEM
       attr_extras (>= 6.2.4)
       diff-lcs
       patience_diff
-    tomlrb (2.0.4)
+    tomlrb (3.0.0)
     webmock (3.26.1)
       addressable (>= 2.8.0)
       crack (>= 0.3.2)
