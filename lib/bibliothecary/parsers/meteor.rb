@@ -25,11 +25,12 @@ module Bibliothecary
         return false unless super
 
         contents = info.contents
-        return true unless contents&.lstrip&.start_with?("[")
+        return true unless contents && contents.encoding.ascii_compatible? && contents.valid_encoding?
+        return true unless contents.lstrip.start_with?("[")
 
         !JSON.parse(contents).is_a?(Array)
-      rescue JSON::ParserError
-        true # Let the parser report malformed JSON.
+      rescue SystemCallError, JSON::ParserError
+        true # Report read and parse errors per file during analysis.
       end
 
       def self.parse_manifest(file_contents, options: {})
