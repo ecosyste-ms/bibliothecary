@@ -18,12 +18,12 @@ module Bibliothecary
 
       # Adapted from https://peps.python.org/pep-0508/#names
       PEP_508_NAME_REGEXP = /^([A-Z0-9][A-Z0-9._-]*[A-Z0-9]|[A-Z0-9])/i
-      VERSION_SPECIFIER = /(?:===|==|!=|~=|[<>]=?)\s*[\w.*+!-]+/
+      VERSION_SPECIFIER = /===\s*[^\s,;)]+|(?:==|!=|~=|[<>]=?)\s*[\w.*+!-]+/
       VERSION_LIST = /#{VERSION_SPECIFIER}(?:\s*,\s*#{VERSION_SPECIFIER})*(?:\s*,)?/
       REQUIREMENTS_REGEXP = /
         \A#{PEP_508_NAME_REGEXP}
         (?:\s*\[[\w.,\s-]*\])?
-        (?:\s* (?: \( \s* (#{VERSION_LIST}) \s* \) | (#{VERSION_LIST}) ))?
+        (?:\s* (?: \( \s* (?: (#{VERSION_LIST}) \s* )? \) | (#{VERSION_LIST}) ))?
         \s* (?: [;#].* | --(?:hash|global-option|install-option|config-settings)[=\s].* | (?:@\s*)?\\ )? \z
       /x
 

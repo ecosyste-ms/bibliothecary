@@ -106,6 +106,24 @@ describe Bibliothecary::Parsers::Pypi do
     ])
   end
 
+  it "preserves arbitrary equality values in requirements" do
+    contents = "foo===1:2\nbar===1/2\n"
+    results = Bibliothecary.analyse_file("requirements.txt", contents)
+
+    expect(results.first[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["foo", "===1:2"], ["bar", "===1/2"]
+    ])
+  end
+
+  it "treats empty parentheses as an unconstrained requirement" do
+    contents = "foo ()\nbar ( ) ; python_version >= \"3\"\n"
+    results = Bibliothecary.analyse_entries([["requirements.txt", -> { contents }]])
+
+    expect(results.first[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["foo", "*"], ["bar", "*"]
+    ])
+  end
+
   it "keeps ~= and != specifiers from requirements.txt" do
     contents = <<~REQUIREMENTS
       urllib3~=1.26.5
