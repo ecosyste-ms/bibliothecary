@@ -13,14 +13,11 @@ module Bibliothecary
       REQUIRE_REGEXP = /([a-zA-Z0-9]+[a-zA-Z0-9\-_.]+)(?:\[.*?\])*([><=~!\w.,]+)?/
       REQUIREMENTS_REGEXP = /^#{REQUIRE_REGEXP}/
 
-      MANIFEST_REGEXP = /.*require[^\/]*\.(txt|pip|in)$/
       NON_REQUIREMENT_FILES = %w[
         required-files.txt required_files.txt requiredMCRProducts.txt
         conanfile-comment-in-requires.txt parses-conanfile-txt-requirements.txt
         parses-conanfile-py-requirement-attributes.txt
       ].freeze
-      # TODO: can this be a more specific regexp so it doesn't match something like ".yarn/cache/create-require-npm-1.0.0.zip"?
-      PIP_COMPILE_REGEXP = /.*require.*$/
 
       # Adapted from https://peps.python.org/pep-0508/#names
       PEP_508_NAME_REGEXP = /^([A-Z0-9][A-Z0-9._-]*[A-Z0-9]|[A-Z0-9])/i
@@ -48,7 +45,7 @@ module Bibliothecary
                             kind: "manifest",
                             parser: :parse_requirements_txt,
                           },
-          ->(p) { PIP_COMPILE_REGEXP.match(p) } => {
+          ->(p) { p.include?("require") } => {
             content_matcher: :pip_compile?,
             kind: "lockfile",
             parser: :parse_requirements_txt,
@@ -446,10 +443,13 @@ module Bibliothecary
       end
 
       def self.requirements_file?(path)
-        return false unless MANIFEST_REGEXP.match?(path)
-        return false if path.match?(%r{(?:\A|/)cmd/go/testdata/script/[^/]+\.txt\z})
+        return false unless path.end_with?(".txt", ".pip", ".in")
 
-        !NON_REQUIREMENT_FILES.include?(File.basename(path))
+        name = File.basename(path)
+        return false unless name.include?("require")
+        return false if name.end_with?(".txt") && path.match?(%r{(?:\A|/)cmd/go/testdata/script/[^/]+\z})
+
+        !NON_REQUIREMENT_FILES.include?(name)
       end
 
       def self.pip_compile?(file_contents)
