@@ -60,6 +60,70 @@ describe Bibliothecary::Parsers::Pypi do
                                                                                                          })
   end
 
+  it "does not join commands or prose into Python package names" do
+    contents = <<~REQUIREMENTS
+      sudo apt-get update
+      sudo gem install sass
+      make -j4
+      apt-get -y install foo
+      tar -xzf foo.tar.gz
+      Note: run the installer first
+      Python (3.8 or newer)
+      Requirements:
+      Additional information is on the LinuxCNC website
+      numpy >= 1.26
+      requests [security, socks] >= 2 ; python_version > "3"
+      pillow  # image support
+      flask
+    REQUIREMENTS
+
+    results = Bibliothecary.analyse_file("system_requirements.txt", contents)
+    dependencies = results.fetch(0).fetch(:dependencies)
+    expect(dependencies.map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["numpy", ">=1.26"], ["requests", ">=2"], ["pillow", "*"], ["flask", "*"]
+    ])
+  end
+
+  it "keeps version markers, extras, and hashes out of package names and constraints" do
+    contents = <<~'REQUIREMENTS'
+      flask ; python_version >= "3.9"
+      numpy == 1.26.4 --hash=sha256:abc
+      django == 5.0 \
+        --hash=sha256:def
+      uvicorn[standard] (>= 0.23, < 1)
+      torch == 2.1.0+cpu
+      pandas == 2.*
+      click >= 8 --global-option="--no-user-cfg"
+      example-lib @ \
+        git+https://example.com/example-lib.git@main
+    REQUIREMENTS
+
+    results = Bibliothecary.analyse_entries([["requirements.txt", -> { contents }]])
+    expect(results.first[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["flask", "*"], ["numpy", "==1.26.4"], ["django", "==5.0"],
+      ["uvicorn", ">=0.23,<1"], ["torch", "==2.1.0+cpu"], ["pandas", "==2.*"],
+      ["click", ">=8"], ["example-lib", "*"]
+    ])
+  end
+
+  it "preserves arbitrary equality values in requirements" do
+    contents = "foo===1:2\nbar===1/2\n"
+    results = Bibliothecary.analyse_file("requirements.txt", contents)
+
+    expect(results.first[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["foo", "===1:2"], ["bar", "===1/2"]
+    ])
+  end
+
+  it "treats empty parentheses as an unconstrained requirement" do
+    contents = "foo ()\nbar ( ) ; python_version >= \"3\"\n"
+    results = Bibliothecary.analyse_entries([["requirements.txt", -> { contents }]])
+
+    expect(results.first[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["foo", "*"], ["bar", "*"]
+    ])
+  end
+
   it "keeps ~= and != specifiers from requirements.txt" do
     contents = <<~REQUIREMENTS
       urllib3~=1.26.5

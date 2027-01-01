@@ -11,7 +11,6 @@ module Bibliothecary
       # Optional Group 2 is [extras].
       # Capture Group 3 is Version
       REQUIRE_REGEXP = /([a-zA-Z0-9]+[a-zA-Z0-9\-_.]+)(?:\[.*?\])*([><=~!\w.,]+)?/
-      REQUIREMENTS_REGEXP = /^#{REQUIRE_REGEXP}/
 
       MANIFEST_REGEXP = /.*require[^\/]*\.(txt|pip|in)$/
       # TODO: can this be a more specific regexp so it doesn't match something like ".yarn/cache/create-require-npm-1.0.0.zip"?
@@ -19,6 +18,14 @@ module Bibliothecary
 
       # Adapted from https://peps.python.org/pep-0508/#names
       PEP_508_NAME_REGEXP = /^([A-Z0-9][A-Z0-9._-]*[A-Z0-9]|[A-Z0-9])/i
+      VERSION_SPECIFIER = /===\s*[^\s,;)]+|(?:==|!=|~=|[<>]=?)\s*[\w.*+!-]+/
+      VERSION_LIST = /#{VERSION_SPECIFIER}(?:\s*,\s*#{VERSION_SPECIFIER})*(?:\s*,)?/
+      REQUIREMENTS_REGEXP = /
+        \A#{PEP_508_NAME_REGEXP}
+        (?:\s*\[[\w.,\s-]*\])?
+        (?:\s* (?: \( \s* (?: (#{VERSION_LIST}) \s* )? \) | (#{VERSION_LIST}) ))?
+        \s* (?: [;#].* | --(?:hash|global-option|install-option|config-settings)[=\s].* | (?:@\s*)?\\ )? \z
+      /x
 
       # A modified version of the regexp from the docs, to catch all cases:
       # https://packaging.python.org/en/latest/specifications/pylock-toml/
@@ -407,10 +414,10 @@ module Bibliothecary
             end
 
             deps << result
-          elsif (match = line.tr(" ", "").match(REQUIREMENTS_REGEXP))
+          elsif (match = line.strip.match(REQUIREMENTS_REGEXP))
             deps << Dependency.new(
               name: match[1],
-              requirement: match[-1],
+              requirement: (match[2] || match[3])&.delete(" \t"),
               type: type,
               source: source,
               platform: platform_name
