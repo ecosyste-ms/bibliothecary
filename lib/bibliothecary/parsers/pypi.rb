@@ -14,6 +14,11 @@ module Bibliothecary
       REQUIREMENTS_REGEXP = /^#{REQUIRE_REGEXP}/
 
       MANIFEST_REGEXP = /.*require[^\/]*\.(txt|pip|in)$/
+      NON_REQUIREMENT_FILES = %w[
+        required-files.txt required_files.txt requiredMCRProducts.txt
+        conanfile-comment-in-requires.txt parses-conanfile-txt-requirements.txt
+        parses-conanfile-py-requirement-attributes.txt
+      ].freeze
       # TODO: can this be a more specific regexp so it doesn't match something like ".yarn/cache/create-require-npm-1.0.0.zip"?
       PIP_COMPILE_REGEXP = /.*require.*$/
 
@@ -48,7 +53,7 @@ module Bibliothecary
             kind: "lockfile",
             parser: :parse_requirements_txt,
           },
-          ->(p) { MANIFEST_REGEXP.match(p) } => {
+          ->(p) { requirements_file?(p) } => {
             kind: "manifest",
             parser: :parse_requirements_txt,
             can_have_lockfile: false,
@@ -438,6 +443,13 @@ module Bibliothecary
           source: source,
           platform: platform_name
         )
+      end
+
+      def self.requirements_file?(path)
+        return false unless MANIFEST_REGEXP.match?(path)
+        return false if path.match?(%r{(?:\A|/)cmd/go/testdata/script/[^/]+\.txt\z})
+
+        !NON_REQUIREMENT_FILES.include?(File.basename(path))
       end
 
       def self.pip_compile?(file_contents)

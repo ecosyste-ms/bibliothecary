@@ -528,6 +528,31 @@ describe Bibliothecary::Parsers::Pypi do
       ])
   end
 
+  it "skips Go test scripts, Conan fixtures, MATLAB products and required file lists" do
+    paths = %w[
+      src/cmd/go/testdata/script/mod_require_exclude.txt
+      testdata/conanfile-comment-in-requires.txt
+      tests/parses-conanfile-txt-requirements.txt
+      tests/parses-conanfile-py-requirement-attributes.txt
+      for_testing/requiredMCRProducts.txt
+      scripts/required-files.txt
+      required_files.txt
+    ]
+    entries = paths.map { |path| [path, -> { "not-a-python-package" }] }
+
+    expect(Bibliothecary.analyse_entries(entries)).to be_empty
+    paths.each { |path| expect(Bibliothecary.analyse_file(path, "not-a-python-package")).to be_empty }
+  end
+
+  it "keeps Python requirements with nonstandard names" do
+    paths = %w[test-requirements.txt system_requirements.txt app.egg-info/requires.txt requirements.in]
+    entries = paths.map { |path| [path, -> { "requests>=2" }] }
+
+    results = Bibliothecary.analyse_entries(entries)
+    expect(results.map { |file| file[:path] }).to match_array(paths)
+    expect(results.flat_map { |file| file[:dependencies].map(&:name) }).to eq(["requests"] * paths.size)
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("requirements.txt")).to be_truthy
     expect(described_class.match?("requirements-dev.txt")).to be_truthy
