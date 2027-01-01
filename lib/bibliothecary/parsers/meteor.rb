@@ -29,7 +29,7 @@ module Bibliothecary
         return true unless contents.lstrip.start_with?("[")
 
         !JSON.parse(contents).is_a?(Array)
-      rescue SystemCallError, JSON::ParserError
+      rescue SystemCallError, EncodingError, JSON::ParserError
         true # Report read and parse errors per file during analysis.
       end
 

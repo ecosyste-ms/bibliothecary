@@ -52,12 +52,13 @@ describe Bibliothecary::Parsers::Meteor do
       File.write(path, "{}")
       File.write(File.join(dir, "package.json"), "{}")
       allow(File).to receive(:read).and_call_original
-      allow(File).to receive(:read).with(path).and_raise(Errno::EACCES)
-
-      expect(Bibliothecary.analyse(dir)).to contain_exactly(
-        include(path: "versions.json", success: false),
-        include(path: "package.json", success: true)
-      )
+      [Errno::EACCES, Encoding::InvalidByteSequenceError].each do |error|
+        allow(File).to receive(:read).with(path).and_raise(error)
+        expect(Bibliothecary.analyse(dir)).to contain_exactly(
+          include(path: "versions.json", success: false),
+          include(path: "package.json", success: true)
+        )
+      end
     end
   end
 
