@@ -64,6 +64,12 @@ describe Bibliothecary::Parsers::Pypi do
     contents = <<~REQUIREMENTS
       sudo apt-get update
       sudo gem install sass
+      make -j4
+      apt-get -y install foo
+      tar -xzf foo.tar.gz
+      Note: run the installer first
+      Python (3.8 or newer)
+      Requirements:
       Additional information is on the LinuxCNC website
       numpy >= 1.26
       requests [security, socks] >= 2 ; python_version > "3"
@@ -75,6 +81,28 @@ describe Bibliothecary::Parsers::Pypi do
     dependencies = results.fetch(0).fetch(:dependencies)
     expect(dependencies.map { |dep| [dep.name, dep.requirement] }).to eq([
       ["numpy", ">=1.26"], ["requests", ">=2"], ["pillow", "*"], ["flask", "*"]
+    ])
+  end
+
+  it "keeps version markers, extras, and hashes out of package names and constraints" do
+    contents = <<~'REQUIREMENTS'
+      flask ; python_version >= "3.9"
+      numpy == 1.26.4 --hash=sha256:abc
+      django == 5.0 \
+        --hash=sha256:def
+      uvicorn[standard] (>= 0.23, < 1)
+      torch == 2.1.0+cpu
+      pandas == 2.*
+      click >= 8 --global-option="--no-user-cfg"
+      example-lib @ \
+        git+https://example.com/example-lib.git@main
+    REQUIREMENTS
+
+    results = Bibliothecary.analyse_entries([["requirements.txt", -> { contents }]])
+    expect(results.first[:dependencies].map { |dep| [dep.name, dep.requirement] }).to eq([
+      ["flask", "*"], ["numpy", "==1.26.4"], ["django", "==5.0"],
+      ["uvicorn", ">=0.23,<1"], ["torch", "==2.1.0+cpu"], ["pandas", "==2.*"],
+      ["click", ">=8"], ["example-lib", "*"]
     ])
   end
 
