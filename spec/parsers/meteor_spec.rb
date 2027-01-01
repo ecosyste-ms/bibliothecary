@@ -25,6 +25,26 @@ describe Bibliothecary::Parsers::Meteor do
                                                                                                    })
   end
 
+  it "ignores documentation version lists in archives and individual files" do
+    path = "website/versions.json"
+    versions = %q(  ["3.6", "2.5", "1.12", "0.6"])
+
+    expect(Bibliothecary.analyse_entries([[path, -> { versions }]])).to be_empty
+    expect(Bibliothecary.analyse_file(path, versions)).to be_empty
+  end
+
+  it "reports invalid JSON even when it starts with an array" do
+    result = Bibliothecary.analyse_file("versions.json", '["3.6",')
+    expect(result).to contain_exactly(include(platform: "meteor", success: false))
+  end
+
+  it "recognizes nested Meteor manifests with and without contents" do
+    path = "packages/example/versions.json"
+    expect(Bibliothecary.identify_manifests([path])).to eq([path])
+    results = Bibliothecary.analyse_entries([[path, -> { load_fixture("versions.json") }]])
+    expect(results).to contain_exactly(include(platform: "meteor", success: true, dependencies: have_attributes(size: 6)))
+  end
+
   it "matches valid manifest filepaths" do
     expect(described_class.match?("versions.json")).to be_truthy
   end

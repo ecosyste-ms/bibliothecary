@@ -21,6 +21,17 @@ module Bibliothecary
         }
       end
 
+      def self.match_info?(info)
+        return false unless super
+
+        contents = info.contents
+        return true unless contents&.lstrip&.start_with?("[")
+
+        !JSON.parse(contents).is_a?(Array)
+      rescue JSON::ParserError
+        true # Let the parser report malformed JSON.
+      end
+
       def self.parse_manifest(file_contents, options: {})
         manifest = JSON.parse(file_contents)
         dependencies = manifest.fetch("dependencies", {}).map do |name, requirement|
