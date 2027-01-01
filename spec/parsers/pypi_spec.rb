@@ -566,6 +566,23 @@ describe Bibliothecary::Parsers::Pypi do
     ])
   end
 
+  it "reads project dependencies when a parent table uses dotted keys after a subtable" do
+    source = <<~TOML
+      [project]
+      dependencies = ["requests>=2"]
+
+      [tool.setuptools.packages.find]
+      where = ["src"]
+
+      [tool.setuptools]
+      package-dir."" = "src"
+    TOML
+
+    result = Bibliothecary.analyse_entries([["pyproject.toml", -> { source }]]).fetch(0)
+    expect(result[:success]).to be(true), result[:error_message]
+    expect(result[:dependencies]).to contain_exactly(have_attributes(name: "requests", requirement: ">=2"))
+  end
+
   it "handles pyproject.toml with no deps" do
     source = <<~FILE
       [tool.black]
